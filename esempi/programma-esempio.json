@@ -1,0 +1,19 @@
+{
+  "nome": "Allenamento funzionale - base",
+  "cicli": [
+    {
+      "nome": "Adattamento",
+      "colore": "#2e86de",
+      "settimane": 4,
+      "sedute": [
+        {
+          "nome": "Seduta A",
+          "esercizi": [
+            { "nome": "Squat", "serie": 3, "ripetizioni": 12, "peso": 20, "recupero": 60, "note": "Schiena neutra" },
+            { "nome": "Plank", "serie": 3, "ripetizioni": "30\"", "recupero": 45 }
+          ]
+        }
+      ]
+    }
+  ]
+}

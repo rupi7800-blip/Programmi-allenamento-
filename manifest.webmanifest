@@ -1,0 +1,10 @@
+{
+  "name": "Schede di allenamento",
+  "short_name": "Schede",
+  "lang": "it",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#17212b",
+  "theme_color": "#17212b",
+  "icons": [{ "src": "icona.svg", "sizes": "any", "type": "image/svg+xml" }]
+}

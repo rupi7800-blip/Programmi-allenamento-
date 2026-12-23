@@ -1,0 +1,78 @@
+const prova = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const P = require('../js/programma.js');
+const leggi = f => fs.readFileSync(__dirname + '/../esempi/' + f, 'utf8');
+
+prova('tempo di recupero nelle varie scritture', () => {
+  for (const [v, s] of [['90', 90], ['90s', 90], ["1'30\"", 90], ['1:30', 90], ['2 min', 120], ["2'", 120], [2, 120], ['', 0]]) {
+    assert.strictEqual(P.tempo(v), s, String(v));
+  }
+});
+
+prova('riga di esercizio', () => {
+  const e = P.rigaEsercizio('- Stacco rumeno: 4x8-10 32,5 kg rec 1\'30" (lento in discesa)');
+  assert.strictEqual(e.nome, 'Stacco rumeno');
+  assert.strictEqual(e.serie, '4');
+  assert.strictEqual(e.ripetizioni, '8-10');
+  assert.strictEqual(e.peso, '32,5');
+  assert.strictEqual(P.tempo(e.recupero), 90);
+  assert.match(e.note, /lento in discesa/);
+});
+
+prova('esempio Markdown: cicli, colori, sedute', () => {
+  const { programma: p, ignorate } = P.daTesto(leggi('programma-esempio.md'));
+  assert.strictEqual(p.nome, 'Allenamento funzionale - base');
+  assert.strictEqual(p.cicli.length, 2);
+  assert.deepStrictEqual(p.cicli.map(c => c.settimane), [4, 4]);
+  assert.notStrictEqual(p.cicli[0].colore, p.cicli[1].colore);
+  assert.strictEqual(P.contaEsercizi(p), 10);
+  assert.deepStrictEqual(ignorate, []);
+});
+
+prova('tabella Markdown e testo con barre', () => {
+  const t = 'Ciclo 1\nSeduta A\n| Esercizio | Serie | Ripetizioni | Peso | Recupero |\n|---|---|---|---|---|\n| Squat | 4 | 8 | 40 kg | 90 |\n| Panca | 3x10 |  | 30 | 1 min |';
+  const e = P.daTesto(t).programma.cicli[0].sedute[0].esercizi;
+  assert.deepStrictEqual(e.map(x => [x.nome, x.serie, x.ripetizioni, x.peso, x.recupero]), [['Squat', '4', '8', 40, 90], ['Panca', '3', '10', 30, 60]]);
+});
+
+prova('fogli Excel con colonne ciclo e seduta', () => {
+  const righe = [['Ciclo', 'Seduta', 'Esercizio', 'Serie', 'Rip', 'Kg', 'Rec'], ['1', 'A', 'Squat', '3', '10', '20', '60'], ['', '', 'Affondi', '3', '12', '', ''], ['2', 'A', 'Stacco', '5', '5', '60', '120']];
+  const p = P.daFogli([{ nome: 'Foglio1', righe }], 'x').programma;
+  assert.strictEqual(p.cicli.length, 2);
+  assert.strictEqual(P.contaEsercizi(p), 3);
+});
+
+prova('JSON: identificativi nuovi e colore non valido sostituito', () => {
+  const p = P.daOggetto(JSON.parse(leggi('programma-esempio.json')));
+  assert.strictEqual(P.contaEsercizi(p), 2);
+  const q = P.daOggetto({ cicli: [{ id: '"><x', colore: 'red;x', sedute: [] }] });
+  assert.match(q.cicli[0].id, /^[a-z0-9]+$/);
+  assert.ok(P.coloreValido(q.cicli[0].colore));
+});
+
+prova('pianificazione sul calendario', () => {
+  const p = P.daTesto(leggi('programma-esempio.md')).programma;
+  const agenda = P.pianifica(p, '2027-01-04', [1, 4]); // lunedì e giovedì
+  const date = Object.keys(agenda);
+  assert.strictEqual(date.length, 16);
+  assert.deepStrictEqual(date.slice(0, 2), ['2027-01-04', '2027-01-07']);
+  assert.strictEqual(agenda['2027-01-04'], p.cicli[0].sedute[0].id);
+  assert.strictEqual(agenda['2027-01-07'], p.cicli[0].sedute[1].id);
+  assert.strictEqual(agenda[date[8]], p.cicli[1].sedute[0].id);
+});
+
+prova('variazione delle ripetizioni', () => {
+  assert.strictEqual(P.varia('8-10', 1), '9-11');
+  assert.strictEqual(P.varia('30"', -1), '29"');
+  assert.strictEqual(P.varia('1', -1), '1');
+});
+
+prova('tabella senza separatori, come esce da un PDF', () => {
+  const t = 'Programma PDF\nCiclo 1\nSeduta A\nEsercizio Serie Ripetizioni Peso Recupero\nSquat\t4\t8\t40\t90\nPanca piana 3 10 30 60\nPlank 3 30" 45';
+  const { programma: p, ignorate } = P.daTesto(t);
+  const e = p.cicli[0].sedute[0].esercizi;
+  assert.deepStrictEqual(e.map(x => [x.nome, x.serie, x.ripetizioni, x.peso, x.recupero]),
+    [['Squat', '4', '8', 40, 90], ['Panca piana', '3', '10', 30, 60], ['Plank', '3', '30"', '', 45]]);
+  assert.deepStrictEqual(ignorate, []);
+});

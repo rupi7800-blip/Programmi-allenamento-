@@ -134,3 +134,26 @@ prova('JSON: giorni come chiavi e nomi annidati', () => {
   assert.deepStrictEqual(nomi(P.daOggetto({ sedute: { 'Giorno 1': 'Squat 3x10', A: { Panca: { serie: 3 } } } })), ['Squat', 'Panca']);
   assert.deepStrictEqual(nomi(P.daOggetto({ esercizi: [{ nome: { it: 'Squat' } }, { nome: ['Panca'] }, { esercizio: { nome: 'Ponte', serie: 3 } }] })), ['Squat', 'Panca', 'Ponte']);
 });
+
+prova('fasi divise in settimane con righe, giorni e serie×ripetizioni', () => {
+  const riga = (giorno, esercizio, serie_rep, recupero = '90"') => ({ giorno, esercizio, serie_rep, recupero, note: '' });
+  const p = P.daOggetto({
+    titolo: 'Prova', data: '2026-11-23', note_esecuzione: { generali: ['Segnare i carichi.'] },
+    routine_mobilita: [{ esercizio: 'Hip hinge', dose: '10' }],
+    esercizi_descrizione: [{ esercizio: 'Sottopanca (bench pull)', descrizione: 'proni sulla panca' }],
+    fasi: [{ nome: 'Fase 1', settimane: [1, 2].map(n => ({ nome: `Week ${n} (x)`, righe: [
+      riga('Day A', 'Routine di mobilità', "10'", '–'), riga('Day A', 'Back squat', '3×5'), riga('Day B', 'Sottopanca', '4×3–5', '–'), riga('Day B', 'Side plank', '2×30" per lato')] })) },
+      { nome: 'Fase 2', settimane: [{ nome: 'Week 3', righe: [riga('Seduta', 'Push press', '2×', '120"')] }] }]
+  });
+  assert.deepStrictEqual(p.cicli.map(c => [c.settimane, c.sedute.length]), [[2, 4], [1, 1]]);
+  assert.deepStrictEqual(p.cicli[0].sedute.map(s => s.nome), ['W1 · Day A', 'W1 · Day B', 'W2 · Day A', 'W2 · Day B']);
+  const [mob, squat] = p.cicli[0].sedute[0].esercizi;
+  assert.match(mob.descrizione, /Hip hinge – 10/);
+  assert.deepStrictEqual([mob.ripetizioni, mob.recupero, squat.serie, squat.ripetizioni, squat.recupero], ["10'", 0, '3', '5', 90]);
+  const [sotto, plank] = p.cicli[0].sedute[1].esercizi;
+  assert.deepStrictEqual([sotto.ripetizioni, sotto.descrizione, plank.ripetizioni], ['3–5', 'proni sulla panca', '30" per lato']);
+  assert.strictEqual(p.inizio, '2026-11-23');
+  assert.deepStrictEqual(p.indicazioni, ['Segnare i carichi.']);
+  const agenda = P.pianifica(p, p.inizio, [1, 4]);
+  assert.deepStrictEqual(Object.keys(agenda), ['2026-11-23', '2026-11-26', '2026-11-30', '2026-12-03', '2026-12-07']);
+});

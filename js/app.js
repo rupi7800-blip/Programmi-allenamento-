@@ -18,6 +18,7 @@
   let meseVisto = null;       // {anno, mese}
   let meseDi = '';
   let giornoScelto = '';
+  const aperte = new Set();  // sedute aperte nella modifica
 
   function leggi() {
     let grezzo = null;
@@ -98,6 +99,19 @@
       .map(([k, h, i, n]) => `<a href="${h}" class="${k === attiva ? 'attiva' : ''}"><i aria-hidden="true">${i}</i>${n}</a>`).join('')}</nav>`;
   const sceltaAspetto = (valore, extra) => `<select ${extra}><option value="rosso">Rosso (TrainingLab)</option><option value="blu" ${valore === 'blu' ? 'selected' : ''}>Blu (Renese)</option></select>`;
 
+  const testoLungo = (titolo, righe) => righe && righe.length
+    ? `<details class="spiega"><summary>${titolo}</summary>${righe.map(r => `<p>${esc(r).replace(/\n/g, '<br>')}</p>`).join('')}</details>` : '';
+
+  // ultimo peso segnato per lo stesso esercizio prima di quel giorno
+  function ultimoPeso(p, nome, data) {
+    const n = nome.trim().toLowerCase();
+    for (const d of Object.keys(p.registro).filter(x => x < data).sort().reverse()) {
+      const r = Object.values(p.registro[d]).find(e => e.nome.trim().toLowerCase() === n && e.peso !== '' && e.peso > 0);
+      if (r) return { peso: r.peso, data: d };
+    }
+    return null;
+  }
+
   /* ---------- Pagina iniziale ---------- */
 
   function paginaIniziale() {
@@ -174,7 +188,8 @@
 
   function editore(s, p) {
     const campo = (e, nome, etichetta, extra = '') => `<label class="piccolo ${nome}">${etichetta}<input data-campo="es-${nome}" data-id="${e.id}" value="${esc(e[nome] === 0 ? '' : e[nome])}" ${extra}></label>`;
-    return p.cicli.map(c => `
+    const molte = p.cicli.reduce((n, c) => n + c.sedute.length, 0) > 4;
+    return testoLungo('Indicazioni generali', p.indicazioni) + p.cicli.map(c => `
       <section class="ciclo" style="--colore:${c.colore}">
         <div class="testata-ciclo">
           <input type="color" value="${c.colore}" data-campo="colore" data-id="${c.id}" aria-label="Colore del ciclo">
@@ -182,8 +197,11 @@
           <label class="settimane">Settimane<input type="number" min="1" max="52" value="${c.settimane}" data-campo="settimane" data-id="${c.id}"></label>
           <button class="icona" data-az="elimina-ciclo" data-id="${c.id}" aria-label="Elimina ciclo">✕</button>
         </div>
+        ${testoLungo('Descrizione della fase', c.descrizione ? [c.descrizione] : [])}
         ${c.sedute.map(sd => `
-          <div class="seduta">
+          <details class="seduta" data-seduta="${sd.id}" ${!molte || aperte.has(sd.id) ? 'open' : ''}>
+            <summary>${esc(sd.nome)} <span class="tenue">· ${sd.esercizi.length} esercizi</span></summary>
+            ${sd.descrizione ? `<p class="tenue">${esc(sd.descrizione)}</p>` : ''}
             <div class="riga">
               <input class="cresce nome-seduta" value="${esc(sd.nome)}" data-campo="nome-seduta" data-id="${sd.id}" aria-label="Nome della seduta">
               <a class="bottone" href="#/g/${s.id}/${p.id}/${oggi()}/${sd.id}">Apri</a>
@@ -205,7 +223,7 @@
                 </span>
               </div>`).join('')}
             <button class="secondario" data-az="nuovo-esercizio" data-id="${sd.id}">+ Esercizio</button>
-          </div>`).join('')}
+          </details>`).join('')}
         <button class="secondario" data-az="nuova-seduta" data-id="${c.id}">+ Seduta</button>
       </section>`).join('') + '<button data-az="nuovo-ciclo">+ Ciclo</button>';
   }
@@ -257,7 +275,7 @@
       ${dettaglio}
       <form class="scheda" data-modulo="pianifica">
         <h2>Pianifica tutto il programma</h2>
-        <label>Dal giorno<input type="date" name="inizio" required value="${oggi()}"></label>
+        <label>Dal giorno<input type="date" name="inizio" required value="${esc(p.inizio || oggi())}"></label>
         <fieldset><legend>Giorni di allenamento</legend>${GIORNI.map(([n, nome]) => `<label class="spunta"><input type="checkbox" name="giorni" value="${n}">${nome}</label>`).join('')}</fieldset>
         <button>Pianifica</button>
         <p class="tenue">Sostituisce i giorni pianificati da quella data in poi. I giorni già svolti non vengono toccati.</p>
@@ -290,15 +308,20 @@
         <h2>${esc(t ? t.seduta.nome : 'Allenamento svolto')}</h2>
         <p class="tenue">${t ? esc(t.ciclo.nome) : ''}</p>
         <label class="data">Data<input type="date" value="${data}" data-campo="data-giorno"></label>
+        ${t && t.seduta.descrizione ? `<p class="tenue">${esc(t.seduta.descrizione)}</p>` : ''}
+        ${testoLungo('Indicazioni generali', p.indicazioni)}
         <p><strong>${fatti} di ${lista.length}</strong> esercizi fatti</p>
         <progress max="${lista.length || 1}" value="${fatti}"></progress>
       </section>
       <ol class="elenco">${lista.map(e => {
         const fatto = registro[e.id];
         const v = fatto || e; // se è fatto si vedono i valori usati quel giorno
+        const prima = ultimoPeso(p, e.nome, data);
         return `<li class="scheda esercizio ${fatto ? 'fatto' : ''}" style="--colore:${colore}">
           <label class="titolo-es"><input type="checkbox" data-campo="fatto" data-id="${e.id}" ${fatto ? 'checked' : ''}><strong>${esc(e.nome || 'Esercizio')}</strong></label>
           ${e.note ? `<p class="tenue">${esc(e.note)}</p>` : ''}
+          ${testoLungo('Come si esegue', e.descrizione ? [e.descrizione] : [])}
+          ${prima ? `<p class="tenue">Ultima volta: <strong>${esc(prima.peso)} kg</strong> (${esc(P.daIso(prima.data).toLocaleDateString('it-IT', { day: 'numeric', month: 'short' }))})</p>` : ''}
           <div class="regole">
             ${regola(e, v, 'serie', 'Serie', v.serie, 1)}
             ${regola(e, v, 'ripetizioni', 'Ripetizioni', v.ripetizioni, 1)}
@@ -367,12 +390,18 @@
         p.cicli = p.cicli.filter(c => c.id !== id); pulisciAgenda(p); break;
       case 'nuova-seduta': {
         const c = p.cicli.find(x => x.id === id);
-        c.sedute.push(P.nuovaSeduta('Seduta ' + (c.sedute.length + 1))); break;
+        const nuova = P.nuovaSeduta('Seduta ' + (c.sedute.length + 1));
+        const ultima = c.sedute[c.sedute.length - 1];
+        if (ultima && ultima.settimana) nuova.settimana = ultima.settimana;
+        aperte.add(nuova.id);
+        c.sedute.push(nuova); break;
       }
       case 'copia-seduta': {
         const t = trovaSeduta(p, id);
         const copia = P.nuovaSeduta(t.seduta.nome + ' (copia)');
         copia.esercizi = t.seduta.esercizi.map(e => ({ ...e, id: P.nuovoId() }));
+        if (t.seduta.settimana) copia.settimana = t.seduta.settimana;
+        aperte.add(copia.id);
         t.ciclo.sedute.push(copia); break;
       }
       case 'elimina-seduta': {
@@ -407,7 +436,10 @@
         const e = trovato && !(registrato && extra < oggi()) ? trovato.e : null;
         const base = registrato || e;
         let v;
-        if (chiave === 'peso') v = Math.max(0, Math.round(((Number(base.peso) || 0) + passo) * 100) / 100);
+        if (chiave === 'peso') {
+          const prima = base.peso === '' && ultimoPeso(p, base.nome, extra);
+          v = prima ? prima.peso : Math.max(0, Math.round(((Number(base.peso) || 0) + passo) * 100) / 100);
+        }
         else if (chiave === 'recupero') v = Math.max(0, (base.recupero || 0) + passo);
         else v = P.varia(base[chiave], passo);
         if (e) e[chiave] = v;
@@ -482,6 +514,12 @@
     salva();
   });
 
+  // ricorda quali sedute sono aperte quando la pagina si ridisegna
+  app.addEventListener('toggle', ev => {
+    const id = ev.target.dataset && ev.target.dataset.seduta;
+    if (id) ev.target.open ? aperte.add(id) : aperte.delete(id);
+  }, true);
+
   app.addEventListener('submit', ev => {
     ev.preventDefault();
     const modulo = ev.target;
@@ -536,15 +574,17 @@
     const valori = e => oggetto(e) && testo(e.nome) && testo(e.serie) && testo(e.ripetizioni) &&
       (e.peso === '' || Number.isFinite(e.peso)) && Number.isFinite(e.recupero);
     const data = x => /^\d{4}-\d{2}-\d{2}$/.test(x);
+    const forse = x => x === undefined || testo(x);
     return oggetto(d) && Array.isArray(d.soggetti) && d.soggetti.every(s => oggetto(s) && idOk(s.id) && testo(s.nome) &&
       Array.isArray(s.membri) && s.membri.every(testo) && Array.isArray(s.programmi) &&
       s.programmi.every(p => oggetto(p) && idOk(p.id) && testo(p.nome) && Array.isArray(p.cicli) &&
+        (p.indicazioni === undefined || (Array.isArray(p.indicazioni) && p.indicazioni.every(testo))) && forse(p.inizio) &&
         oggetto(p.agenda) && Object.entries(p.agenda).every(([k, v]) => data(k) && (v === '' || idOk(v))) &&
         oggetto(p.registro) && Object.entries(p.registro).every(([k, r]) => data(k) && oggetto(r) &&
           Object.entries(r).every(([id, e]) => idOk(id) && valori(e))) &&
-        p.cicli.every(c => oggetto(c) && idOk(c.id) && testo(c.nome) && P.coloreValido(c.colore) && Number.isInteger(c.settimane) && Array.isArray(c.sedute) &&
+        p.cicli.every(c => oggetto(c) && idOk(c.id) && testo(c.nome) && P.coloreValido(c.colore) && Number.isInteger(c.settimane) && forse(c.descrizione) && Array.isArray(c.sedute) &&
           c.sedute.every(x => oggetto(x) && idOk(x.id) && testo(x.nome) && Array.isArray(x.esercizi) &&
-            x.esercizi.every(e => valori(e) && idOk(e.id) && testo(e.note))))));
+            forse(x.descrizione) && (x.settimana === undefined || Number.isInteger(x.settimana)) && x.esercizi.every(e => valori(e) && idOk(e.id) && testo(e.note) && forse(e.descrizione))))));
   }
 
   async function caricaFile(el) {

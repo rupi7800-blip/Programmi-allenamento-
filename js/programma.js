@@ -38,7 +38,7 @@
     const semplice = /^\d+(?:[.,]\d+)?\s*(?:kg)?\.?$/i.test(carico);
     return {
       id: nuovoId(), nome: testo(d.nome), serie: testo(d.serie), ripetizioni: testo(d.ripetizioni),
-      peso: semplice ? numero(carico) : '', recupero: tempo(d.recupero),
+      peso: semplice ? numero(carico) : '', recupero: tempo(d.recupero), descrizione: testo(d.descrizione),
       note: [testo(d.note), carico && !semplice && !/^[-–]$/.test(carico) ? 'Carico: ' + carico : ''].filter(Boolean).join(' · ')
     };
   };
@@ -364,7 +364,13 @@
     if (chiavi.length === 1 && eOggetto(e[chiavi[0]]) && K.nome.includes(chiave(chiavi[0])) &&
       ['nome', 'serie', 'ripetizioni', 'peso', 'recupero'].some(k => valore(e[chiavi[0]], k) !== undefined)) e = e[chiavi[0]];
     else if (chiavi.length === 1 && eOggetto(e[chiavi[0]]) && !K.nome.includes(chiave(chiavi[0]))) e = { nome: chiavi[0], ...e[chiavi[0]] };
+    let serie = valore(e, 'serie');
     let ripetizioni = valore(e, 'ripetizioni');
+    const unite = testo(prendi(e, 'seriexrep', 'serierep', 'seriereps', 'serieripetizioni', 'serieeripetizioni', 'setsreps', 'dose'));
+    if (unite && serie === undefined && ripetizioni === undefined) {
+      const m = unite.match(/^(\d+)\s*[x×*]\s*(.*)$/i);
+      if (m) { serie = m[1]; ripetizioni = m[2]; } else ripetizioni = unite;
+    }
     let durata = valore(e, 'durata');
     let cadenza = '';
     if (/^(?:\d{4}|\d(?:-\d){2,3})$/.test(testo(prendi(e, 'tempo')))) {
@@ -376,7 +382,7 @@
     if (ripetizioni === undefined) ripetizioni = durata;
     else if (durata !== undefined) note.push('Durata: ' + durata);
     return nuovoEsercizio({
-      nome: nomeEsercizio(e), serie: valore(e, 'serie'), ripetizioni,
+      nome: nomeEsercizio(e), serie, ripetizioni,
       peso: valore(e, 'peso'), recupero: valore(e, 'recupero'), note: note.filter(Boolean).join(' · ')
     });
   }
@@ -421,11 +427,87 @@
     return b.p;
   }
 
+  /* ---------- Fasi divise in settimane, ognuna con le sue righe ---------- */
+
+  const aSettimane = c => eOggetto(c) && Array.isArray(prendi(c, 'settimane', 'weeks')) && prendi(c, 'settimane', 'weeks').some(eOggetto);
+
+  function sedutaSettimanale(nome, settimana, descrizione, esercizi) {
+    return Object.assign(nuovaSeduta(nome), { settimana, descrizione, esercizi });
+  }
+
+  function cicloASettimane(c, i) {
+    const settimane = prendi(c, 'settimane', 'weeks').filter(eOggetto);
+    const ciclo = nuovoCiclo(nomeDi(c), i, settimane.length, prendi(c, 'colore', 'color'));
+    ciclo.descrizione = testo(prendi(c, 'descrizione', 'description', 'note'));
+    settimane.forEach((w, k) => {
+      const nome = nomeDi(w);
+      const n = (nome.match(/(?:week|settimana)\s*(\d+)/i) || [])[1];
+      const etichetta = n ? 'W' + n : 'Sett. ' + (k + 1);
+      const descrizione = [nome, testo(prendi(w, 'descrizione', 'description', 'note'))].filter(Boolean).join(' · ');
+      const righe = prendi(w, 'righe', 'rows', 'esercizi');
+      if (Array.isArray(righe)) {
+        const giorni = new Map();
+        for (const r of righe) {
+          const e = esercizioDa(r);
+          if (!e) continue;
+          const g = testo(prendi(r, 'giorno', 'seduta', 'day'));
+          if (!giorni.has(g)) giorni.set(g, []);
+          giorni.get(g).push(e);
+        }
+        for (const [g, es] of giorni) ciclo.sedute.push(sedutaSettimanale(g ? etichetta + ' · ' + g : etichetta, k + 1, descrizione, es));
+      } else {
+        elenco(prendi(w, 'sedute', 'giorni', 'days'), 'esercizi').forEach((s, j) => {
+          const seduta = completaSeduta(s) || {};
+          ciclo.sedute.push(sedutaSettimanale(etichetta + ' · ' + ((eOggetto(seduta) && nomeDi(seduta)) || 'Seduta ' + (j + 1)), k + 1, descrizione, eserciziDi(seduta)));
+        });
+      }
+    });
+    return ciclo;
+  }
+
+  /* Indicazioni generali, riscaldamento e spiegazioni scritte a parte vengono collegati al programma. */
+  function aggiungiSpiegazioni(p, o) {
+    if (!eOggetto(o)) return p;
+    const inizio = testo(prendi(o, 'data', 'datainizio', 'inizio'));
+    if (/^\d{4}-\d{2}-\d{2}$/.test(inizio)) p.inizio = inizio;
+
+    const righe = [];
+    const raccogli = v => {
+      if (typeof v === 'string') righe.push(v);
+      else if (v && typeof v === 'object') Object.values(v).forEach(raccogli);
+    };
+    raccogli(prendi(o, 'noteesecuzione', 'indicazioni', 'note', 'notegenerali'));
+    if (righe.length) p.indicazioni = righe;
+
+    const semplifica = s => chiave(testo(s).replace(/\(.*?\)/g, ''));
+    const spiegazioni = new Map();
+    for (const d of [].concat(prendi(o, 'eserciziodescrizione', 'esercizidescrizione', 'descrizioneesercizi', 'glossario') || [])) {
+      const nome = semplifica(prendi(d, 'esercizio', 'nome'));
+      const spiegazione = testo(prendi(d, 'descrizione', 'description'));
+      if (nome && spiegazione) spiegazioni.set(nome, spiegazione);
+    }
+    const mobilita = [].concat(prendi(o, 'routinemobilita', 'mobilita', 'riscaldamento') || []).filter(eOggetto)
+      .map(r => [prendi(r, 'esercizio', 'nome'), prendi(r, 'dose', 'ripetizioni'), prendi(r, 'cosasilavora', 'note')].map(testo).filter(Boolean).join(' – '))
+      .filter(Boolean).join('\n');
+    for (const c of p.cicli) for (const s of c.sedute) for (const e of s.esercizi) {
+      const nome = semplifica(e.nome);
+      if (mobilita && /mobilita|riscaldamento/.test(nome)) e.descrizione = mobilita;
+      else if (!e.descrizione && spiegazioni.has(nome)) e.descrizione = spiegazioni.get(nome);
+    }
+    return p;
+  }
+
   /* Accetta un programma anche parziale e restituisce sempre una struttura valida con identificativi nuovi. */
   function daOggetto(o, nomePredefinito) {
     if (!o || typeof o !== 'object') throw new Error('Il file JSON non contiene un programma.');
     if (eOggetto(prendi(o, 'programma', 'scheda', 'piano'))) o = prendi(o, 'programma', 'scheda', 'piano');
     const nome = (eOggetto(o) && nomeDi(o)) || nomePredefinito || 'Programma';
+
+    const fasi = Array.isArray(o) ? o : elenco(valore(o, 'cicli'), 'sedute');
+    if (fasi.some(aSettimane)) {
+      const cicliASettimane = fasi.filter(eOggetto).map(cicloASettimane);
+      return aggiungiSpiegazioni({ nome, cicli: cicliASettimane }, o);
+    }
 
     const lista = Array.isArray(o) ? o : valore(o, 'esercizi');
     if (Array.isArray(lista) && lista.some(r => prendi(r, 'seduta', 'giorno', 'ciclo') !== undefined && !valore(r, 'esercizi') && !valore(r, 'blocchi'))) {
@@ -484,6 +566,21 @@
     const d = daIso(inizio);
     for (const c of programma.cicli) {
       if (!c.sedute.length) continue;
+      if (c.sedute.every(s => s.settimana)) {
+        const numeri = [...new Set(c.sedute.map(s => s.settimana))];
+        for (const n of numeri) {
+          const lunedi = new Date(d);
+          for (const s of c.sedute.filter(x => x.settimana === n)) {
+            while (!giorni.includes(d.getDay())) d.setDate(d.getDate() + 1);
+            agenda[iso(d)] = s.id;
+            d.setDate(d.getDate() + 1);
+          }
+          // si riparte dalla settimana successiva
+          do { lunedi.setDate(lunedi.getDate() + 7); } while (lunedi < d);
+          d.setTime(lunedi.getTime());
+        }
+        continue;
+      }
       const quanti = c.settimane * giorni.length;
       for (let i = 0; i < quanti; d.setDate(d.getDate() + 1)) {
         if (!giorni.includes(d.getDay())) continue;

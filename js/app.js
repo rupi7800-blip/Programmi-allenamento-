@@ -186,12 +186,44 @@
 
   /* ---------- Programma: modifica e calendario ---------- */
 
+  const dataBreve = d => P.daIso(d).toLocaleDateString('it-IT', { day: 'numeric', month: 'short' });
+  const dateDi = (p, sedutaId) => Object.keys(p.agenda).filter(d => p.agenda[d] === sedutaId).sort();
+
+  // «Apri» usa il giorno in calendario: il prossimo, altrimenti l'ultimo passato
+  const dataDiApertura = (p, sedutaId) => {
+    const date = dateDi(p, sedutaId);
+    return date.find(d => d >= oggi()) || date[date.length - 1] || oggi();
+  };
+
+  // quante sedute a settimana prevede il programma (0 se non è diviso in settimane)
+  function sedutePerSettimana(p) {
+    const n = {};
+    p.cicli.forEach((c, i) => c.sedute.forEach(x => { if (x.settimana) n[i + '-' + x.settimana] = (n[i + '-' + x.settimana] || 0) + 1; }));
+    return Math.max(0, ...Object.values(n));
+  }
+
+  /* Inizio e giorni della settimana: il calendario si compila da solo. */
+  function moduloPianifica(p) {
+    const scelti = p.giorni || [];
+    const previste = sedutePerSettimana(p);
+    const date = Object.keys(p.agenda).sort();
+    const campi = `
+      <label>Data di inizio<input type="date" name="inizio" required value="${esc(p.inizio || oggi())}"></label>
+      <fieldset><legend>In quali giorni vi allenate?</legend>${GIORNI.map(([n, nome]) => `<label class="spunta giorno-scelta"><input type="checkbox" name="giorni" value="${n}" ${scelti.includes(n) ? 'checked' : ''}><span>${nome}</span></label>`).join('')}</fieldset>
+      ${previste > 1 ? `<p class="tenue">Il programma prevede ${previste} sedute a settimana: scegli ${previste} giorni.</p>` : ''}
+      <button>📅 Organizza il calendario</button>
+      <p class="tenue">Le sedute vengono distribuite in ordine sui giorni scelti. I giorni già svolti non vengono toccati.</p>`;
+    if (!date.length) return `<form class="scheda pianifica-nuovo" data-modulo="pianifica"><h2>Quando vi allenate?</h2>${campi}</form>`;
+    return `<details class="scheda"><summary>📅 In calendario dal ${esc(dataBreve(date[0]))} al ${esc(dataBreve(date[date.length - 1]))} · cambia data o giorni</summary>
+      <form data-modulo="pianifica">${campi}</form></details>`;
+  }
+
   function paginaProgramma(s, p, scheda) {
     return `
       ${testata(s.nome, scheda === 'calendario' ? 'Calendario' : 'Programma', '#/s/' + s.id)}
       <input class="titolo" value="${esc(p.nome)}" data-campo="nome-programma" aria-label="Nome del programma">
       ${riquadroAvviso()}
-      ${scheda === 'calendario' ? calendario(s, p) : editore(s, p)}
+      ${scheda === 'calendario' ? calendario(s, p) : moduloPianifica(p) + editore(s, p)}
       ${barra(s, p, scheda === 'calendario' ? 'calendario' : 'programma')}`;
   }
 
@@ -211,15 +243,19 @@
           <details class="seduta" data-seduta="${sd.id}" ${!molte || aperte.has(sd.id) ? 'open' : ''}>
             <summary>${esc(sd.nome)} <span class="tenue">· ${sd.esercizi.length} esercizi</span></summary>
             ${sd.descrizione ? `<p class="tenue">${esc(sd.descrizione)}</p>` : ''}
+            <div class="data-seduta">
+              <label class="bottone secondario">📅 Inserisci data<input type="date" data-campo="data-seduta" data-id="${sd.id}" aria-label="Data di ${esc(sd.nome)}"></label>
+              <span class="tenue">${dateDi(p, sd.id).length ? 'In calendario: ' + esc(dateDi(p, sd.id).map(dataBreve).join(', ')) : 'Non ancora in calendario'}</span>
+            </div>
             <div class="riga">
               <input class="cresce nome-seduta" value="${esc(sd.nome)}" data-campo="nome-seduta" data-id="${sd.id}" aria-label="Nome della seduta">
-              <a class="bottone" href="#/g/${s.id}/${p.id}/${oggi()}/${sd.id}">Apri</a>
+              <a class="bottone" href="#/g/${s.id}/${p.id}/${dataDiApertura(p, sd.id)}/${sd.id}">Apri</a>
               <button class="icona" data-az="copia-seduta" data-id="${sd.id}" aria-label="Duplica seduta">⧉</button>
               <button class="icona" data-az="elimina-seduta" data-id="${sd.id}" aria-label="Elimina seduta">✕</button>
             </div>
-            ${sd.esercizi.map(e => `
+            ${sd.esercizi.map((e, n) => `
               <div class="esercizio-modifica">
-                <input class="nome-es" value="${esc(e.nome)}" data-campo="es-nome" data-id="${e.id}" placeholder="Esercizio" aria-label="Nome esercizio">
+                <label class="casella-es">Esercizio ${n + 1}<input class="nome-es" value="${esc(e.nome)}" data-campo="es-nome" data-id="${e.id}" placeholder="Nome dell'esercizio"></label>
                 ${campo(e, 'serie', 'Serie', 'inputmode="numeric"')}
                 ${campo(e, 'ripetizioni', 'Ripet.')}
                 ${campo(e, 'peso', 'Kg', 'inputmode="decimal"')}
@@ -282,13 +318,7 @@
       <div class="griglia">${GIORNI.map(([, n]) => `<em>${n}</em>`).join('')}${celle}</div>
       <p class="legenda">${p.cicli.map(c => `<span><i style="background:${c.colore}"></i>${esc(c.nome)}</span>`).join('')}</p>
       ${dettaglio}
-      <form class="scheda" data-modulo="pianifica">
-        <h2>Pianifica tutto il programma</h2>
-        <label>Dal giorno<input type="date" name="inizio" required value="${esc(p.inizio || oggi())}"></label>
-        <fieldset><legend>Giorni di allenamento</legend>${GIORNI.map(([n, nome]) => `<label class="spunta"><input type="checkbox" name="giorni" value="${n}">${nome}</label>`).join('')}</fieldset>
-        <button>Pianifica</button>
-        <p class="tenue">Sostituisce i giorni pianificati da quella data in poi. I giorni già svolti non vengono toccati.</p>
-      </form>`;
+      ${moduloPianifica(p)}`;
   }
 
   /* ---------- Allenamento del giorno (pagina intera) ---------- */
@@ -510,6 +540,14 @@
       if (el.value) p.agenda[giornoScelto] = el.value;
       else delete p.agenda[giornoScelto];
       salva(); return disegna();
+    } else if (campo === 'data-seduta') {
+      if (!el.value) return;
+      if (quantiFatti(p, el.value)) { el.value = ''; return alert('In quel giorno ci sono già esercizi svolti: scegli un\'altra data.'); }
+      // una seduta con una sola data viene spostata, altrimenti si aggiunge il giorno
+      const prima = dateDi(p, id);
+      if (prima.length === 1 && !quantiFatti(p, prima[0])) delete p.agenda[prima[0]];
+      p.agenda[el.value] = id;
+      salva(); return disegna();
     } else if (campo === 'data-giorno') {
       if (!el.value) return;
       const sd = extra2 || p.agenda[extra];
@@ -569,13 +607,18 @@
       const giorni = dati.getAll('giorni').map(Number);
       if (!giorni.length) return alert('Scegli almeno un giorno della settimana.');
       const inizio = dati.get('inizio');
-      for (const d of Object.keys(p.agenda)) if (d >= inizio && !quantiFatti(p, d)) delete p.agenda[d];
+      // si riorganizza tutto il programma: restano solo i giorni già svolti
+      for (const d of Object.keys(p.agenda)) if (!quantiFatti(p, d)) delete p.agenda[d];
+      p.inizio = inizio;
+      p.giorni = giorni;
       for (const [d, sd] of Object.entries(P.pianifica(p, inizio, giorni))) if (!quantiFatti(p, d)) p.agenda[d] = sd;
       const d = P.daIso(inizio);
-      meseVisto = { anno: d.getFullYear(), mese: d.getMonth() };
+      const mostrato = inizio > oggi() ? d : new Date();
+      meseVisto = { anno: mostrato.getFullYear(), mese: mostrato.getMonth() };
+      meseDi = p.id;
       giornoScelto = '';
-      avviso = { testo: 'Calendario pianificato.' };
-      salva(); disegna();
+      avviso = { testo: 'Calendario organizzato.' };
+      salva(); vai(`#/p/${s.id}/${p.id}/calendario`);
     }
   });
 
@@ -602,6 +645,7 @@
       Array.isArray(s.membri) && s.membri.every(testo) && Array.isArray(s.programmi) &&
       s.programmi.every(p => oggetto(p) && idOk(p.id) && testo(p.nome) && Array.isArray(p.cicli) &&
         (p.indicazioni === undefined || (Array.isArray(p.indicazioni) && p.indicazioni.every(testo))) && forse(p.inizio) &&
+        (p.giorni === undefined || (Array.isArray(p.giorni) && p.giorni.every(n => Number.isInteger(n) && n >= 0 && n <= 6))) &&
         oggetto(p.agenda) && Object.entries(p.agenda).every(([k, v]) => data(k) && (v === '' || idOk(v))) &&
         oggetto(p.registro) && Object.entries(p.registro).every(([k, r]) => data(k) && oggetto(r) &&
           Object.entries(r).every(([id, e]) => idOk(id) && valori(e))) &&

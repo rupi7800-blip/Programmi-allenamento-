@@ -74,7 +74,7 @@ summary { cursor: pointer; min-height: 36px; padding-top: 8px; font-weight: 600;
 .seduta { border-bottom: 1px solid var(--bordo); padding-bottom: 12px; margin-bottom: 12px; }
 .nome-seduta { font-weight: 700; }
 .esercizio-modifica { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; border-left: 4px solid var(--colore); padding: 8px 0 8px 8px; margin: 8px 0; }
-.esercizio-modifica .nome-es { grid-column: 1 / -1; }
+.esercizio-modifica .casella-es { grid-column: 1 / -1; }
 .esercizio-modifica .piccolo { margin: 0; font-size: .75rem; color: var(--tenue); }
 .esercizio-modifica .piccolo input { color: var(--testo); font-size: 1rem; }
 .esercizio-modifica .note { grid-column: 1 / 4; }
@@ -134,3 +134,24 @@ details.seduta > summary { font-weight: 800; color: var(--testo); font-size: 16p
 
 .ia { margin: 10px 0 4px; }
 .ia .bottone { min-height: 38px; padding: 6px 12px; font-size: 13px; }
+
+/* la casella dell'esercizio si distingue da tutte le altre */
+.casella-es { margin: 0; font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: .6px; }
+.casella-es .nome-es { font-size: 18px; font-weight: 800; text-transform: none; letter-spacing: 0; min-height: 48px; border: 2.5px solid var(--colore); background: color-mix(in srgb, var(--colore) 16%, #fff); }
+.esercizio-modifica { border-left-width: 6px; margin: 16px 0; }
+.esercizio { border: 2px solid var(--colore); border-left-width: 8px; }
+.esercizio .titolo-es { margin: -14px -14px 10px; padding: 10px 14px; min-height: 60px; border-radius: 14px 14px 0 0; background: color-mix(in srgb, var(--colore) 22%, #fff); border-bottom: 2px solid var(--colore); font-size: 1.3rem; }
+.esercizio.fatto .titolo-es { background: #bfe8cf; }
+.esercizio .titolo-es input { background-color: #fff; border: 2.5px solid var(--testo); }
+.esercizio .titolo-es input:checked { background-color: #22a45d; border-color: #16794a; }
+
+.giorno-scelta { position: relative; }
+.giorno-scelta input { position: absolute; opacity: 0; }
+.giorno-scelta span { display: grid; place-items: center; min-width: 46px; min-height: 44px; border-radius: 12px; background: var(--grigio); font-weight: 700; cursor: pointer; }
+.giorno-scelta input:checked + span { background: var(--primario); color: #fff; }
+.giorno-scelta input:focus-visible + span { outline: 3px solid var(--primario); outline-offset: 2px; }
+.pianifica-nuovo { border: 2px solid var(--primario); }
+.data-seduta { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 6px 0; }
+.data-seduta .bottone { position: relative; min-height: 40px; font-size: 14px; }
+.data-seduta input { position: absolute; inset: 0; opacity: 0; width: 100%; margin: 0; cursor: pointer; }
+.data-seduta input::-webkit-calendar-picker-indicator { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }

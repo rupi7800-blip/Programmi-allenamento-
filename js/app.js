@@ -20,7 +20,9 @@
   let giornoScelto = '';
 
   function leggi() {
-    const grezzo = localStorage.getItem(CHIAVE);
+    let grezzo = null;
+    try { grezzo = localStorage.getItem(CHIAVE); }
+    catch (e) { console.error(e); avviso = { testo: 'Il navigatore blocca la memoria: i dati non verranno salvati.', errore: true }; }
     if (grezzo === null) return { soggetti: [] };
     try {
       const d = JSON.parse(grezzo);
@@ -48,7 +50,8 @@
   // un giorno passato con spunte resta «svolto» anche se poi la scheda cambia
   const completa = (p, data) => {
     if (!quantiFatti(p, data)) return false;
-    if (data < oggi()) return true;
+    const previsti = (p.previsti || {})[data];
+    if (data < oggi() && previsti) return quantiFatti(p, data) >= previsti;
     const t = trovaSeduta(p, p.agenda[data]);
     return !!t && t.seduta.esercizi.every(e => p.registro[data][e.id]);
   };
@@ -454,7 +457,12 @@
         r[id] = { nome: e.nome, serie: e.serie, ripetizioni: e.ripetizioni, peso: e.peso, recupero: e.recupero };
         // una seduta svolta compare nel calendario
         if (!trovaSeduta(p, p.agenda[extra])) p.agenda[extra] = extra2 || p.agenda[extra];
-      } else delete r[id];
+        const seduta = trovaSeduta(p, extra2 || p.agenda[extra]);
+        if (seduta) (p.previsti || (p.previsti = {}))[extra] = seduta.seduta.esercizi.length;
+      } else if (!el.checked) {
+        if (!trovato && !window.confirm('Questo esercizio non è più nella scheda: togliendo la spunta si perde la registrazione. Continuare?')) { el.checked = true; return; }
+        delete r[id];
+      }
       if (!Object.keys(r).length) delete p.registro[extra];
       salva(); return disegna();
     }
@@ -541,7 +549,10 @@
         else avviso = { testo: 'Copia ripristinata.' };
         return disegna();
       }
-      aggiungiImportato(s, await window.Importa.leggiFile(file));
+      const esito = await window.Importa.leggiFile(file);
+      const attuale = trovaSoggetto(s.id);
+      if (!attuale) throw new Error('L\'atleta o il gruppo è stato eliminato: programma non inserito.');
+      aggiungiImportato(attuale, esito);
     } catch (e) {
       console.error(e);
       avviso = { testo: e.message, errore: true };

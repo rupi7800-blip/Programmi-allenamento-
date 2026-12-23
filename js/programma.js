@@ -277,8 +277,8 @@
 
   function righeCsv(contenuto) {
     const s = String(contenuto).replace(/^\uFEFF/, '');
-    const prima = s.split('\n')[0];
-    const sep = prima.split(';').length > prima.split(',').length ? ';' : ',';
+    const riga = s.split('\n').find(r => /[;,]/.test(r)) || '';
+    const sep = riga.split(';').length > 1 ? ';' : ',';
     const righe = [[]];
     let cella = '', virgolette = false;
     for (let i = 0; i < s.length; i++) {

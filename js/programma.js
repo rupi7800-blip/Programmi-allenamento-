@@ -472,7 +472,7 @@
   /* La routine va letta subito: sta nelle note, al posto di «Vedi note per l'esecuzione». */
   function routineNelleNote(e, routine) {
     if (!routine || e.note.includes(routine)) return;
-    const propria = /^vedi (le )?note\b[^·]*$/i.test(e.note) ? '' : e.note;
+    const propria = /^vedi (le )?note per l['’]esecuzione\.?$/i.test(e.note) ? '' : e.note;
     e.note = [propria, routine].filter(Boolean).join('\n');
   }
 

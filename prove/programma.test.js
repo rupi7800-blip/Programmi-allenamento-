@@ -117,3 +117,12 @@ prova('JSON con sedute come chiavi e nomi annidati o insoliti', () => {
   assert.strictEqual(p.cicli[0].sedute[0].nome, 'Lunedì');
   assert.deepStrictEqual(nomi(p), ['Panca', 'Squat', 'Ponte glutei']);
 });
+
+prova('JSON: chiave «attività», nome come chiave, cadenza e righe vuote', () => {
+  assert.deepStrictEqual(nomi(P.daOggetto([{ giorno: 'Lunedì', 'attività': 'Squat', serie: 3 }])), ['Squat']);
+  assert.deepStrictEqual(nomi(P.daOggetto([{ 'attività': 'Squat' }, { 'attività': 'Panca' }])), ['Squat', 'Panca']);
+  assert.deepStrictEqual(nomi(P.daOggetto({ esercizi: { Squat: ['3x10'] } })), ['Squat']);
+  assert.deepStrictEqual(nomi(P.daOggetto([{ seduta: 'A', nome: 'Stacco' }, null, 7])), ['Stacco']);
+  const e = P.daOggetto([{ nome: 'Panca', tempo: '3010', ripetizioni: 8 }]).cicli[0].sedute[0].esercizi[0];
+  assert.deepStrictEqual([e.ripetizioni, e.note], ['8', 'Cadenza: 3010']);
+});

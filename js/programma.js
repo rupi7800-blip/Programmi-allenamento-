@@ -318,7 +318,7 @@
     cicli: ['cicli', 'ciclo', 'mesocicli', 'fasi', 'cycles', 'phases'],
     blocchi: ['blocchi', 'sezioni', 'parti', 'circuiti', 'blocks', 'sections', 'workout'],
     sedute: ['sedute', 'giorni', 'allenamenti', 'sessioni', 'giornate', 'schede', 'days', 'sessions', 'workouts'],
-    esercizi: ['esercizi', 'listaesercizi', 'exercises', 'movimenti', 'drills', 'items', 'attivita'],
+    esercizi: ['esercizi', 'listaesercizi', 'exercises', 'movimenti', 'drills', 'items'],
     nome: ['nome', 'nomeesercizio', 'esercizio', 'name', 'exercise', 'exercisename', 'titolo', 'title', 'movimento', 'attivita'],
     serie: ['serie', 'sets', 'set', 'giri', 'rounds'],
     ripetizioni: ['ripetizioni', 'rip', 'reps', 'rep', 'repetitions', 'ripetute'],
@@ -338,7 +338,7 @@
     if (Array.isArray(v)) return v;
     if (!eOggetto(v)) return [];
     if (contenuto && valore(v, contenuto)) return [v];
-    return Object.entries(v).map(([k, x]) => Array.isArray(x) ? { nome: k, [contenuto]: x }
+    return Object.entries(v).map(([k, x]) => Array.isArray(x) ? (contenuto === 'nome' ? { nome: k, ripetizioni: x.join(', ') } : { nome: k, [contenuto]: x })
       : eOggetto(x) ? { nome: k, ...x } : { nome: k, ripetizioni: x });
   }
 
@@ -359,11 +359,16 @@
     if (!eOggetto(e)) return null;
     // { "Squat": { "serie": 3 } }
     const chiavi = Object.keys(e);
-    if (chiavi.length === 1 && eOggetto(e[chiavi[0]])) e = { nome: chiavi[0], ...e[chiavi[0]] };
+    if (chiavi.length === 1 && eOggetto(e[chiavi[0]]) && !K.nome.includes(chiave(chiavi[0]))) e = { nome: chiavi[0], ...e[chiavi[0]] };
     let ripetizioni = valore(e, 'ripetizioni');
     let durata = valore(e, 'durata');
+    let cadenza = '';
+    if (/^(?:\d{4}|\d(?:-\d){2,3})$/.test(testo(prendi(e, 'tempo')))) {
+      cadenza = 'Cadenza: ' + testo(prendi(e, 'tempo'));
+      if (durata === prendi(e, 'tempo')) durata = undefined;
+    }
     if (typeof durata === 'number') durata = durata + (prendi(e, 'duratamin', 'minuti') !== undefined ? ' min' : '"');
-    const note = [blocco, testo(valore(e, 'note'))];
+    const note = [blocco, testo(valore(e, 'note')), cadenza];
     if (ripetizioni === undefined) ripetizioni = durata;
     else if (durata !== undefined) note.push('Durata: ' + durata);
     return nuovoEsercizio({
@@ -391,6 +396,7 @@
       const s = testo(prendi(r, 'seduta', 'giorno', 'allenamento', 'sessione', 'day'));
       if (s) b.seduta(/^\d+$/.test(s) ? 'Seduta ' + s : s);
       const e = esercizioDa(r);
+      if (!e) continue;
       if (!b.sedutaCorrente()) b.seduta('Seduta 1');
       b.sedutaCorrente().esercizi.push(e);
     }

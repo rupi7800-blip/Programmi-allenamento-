@@ -76,3 +76,16 @@ prova('tabella senza separatori, come esce da un PDF', () => {
     [['Squat', '4', '8', 40, 90], ['Panca piana', '3', '10', 30, 60], ['Plank', '3', '30"', '', 45]]);
   assert.deepStrictEqual(ignorate, []);
 });
+
+prova('celle unite: ciclo ripetuto e seduta solo sulla prima riga', () => {
+  const righe = [['Ciclo', 'Seduta', 'Esercizio', 'Serie'], ['1', 'A', 'Squat', '3'], ['1', '', 'Affondi', '3'], ['', '', '', '9']];
+  const { programma: p, ignorate } = P.daFogli([{ nome: 'F', righe }, { nome: 'Senza titoli', righe: [['Panca', '3x10']] }], 'x');
+  assert.deepStrictEqual(p.cicli[0].sedute.map(s => s.esercizi.length), [2]);
+  assert.strictEqual(ignorate.length, 2);
+});
+
+prova('CSV separato da virgole, con virgolette', () => {
+  const t = 'Seduta,Esercizio,Serie,Ripetizioni,Kg\r\nA,"Squat, lento",3,10,"22,5"\r\n';
+  const e = P.daFogli([{ nome: 'x', righe: P.righeCsv(t) }], 'x').programma.cicli[0].sedute[0].esercizi[0];
+  assert.deepStrictEqual([e.nome, e.serie, e.peso], ['Squat, lento', '3', 22.5]);
+});

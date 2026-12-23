@@ -13,22 +13,26 @@
 
   /* ---------- Archivio ---------- */
 
-  let db = leggi();
   let avviso = null;          // messaggio mostrato nella prossima pagina
+  let db = leggi();
   let meseVisto = null;       // {anno, mese}
   let meseDi = '';
   let giornoScelto = '';
 
   function leggi() {
+    const grezzo = localStorage.getItem(CHIAVE);
+    if (grezzo === null) return { soggetti: [] };
     try {
-      const d = JSON.parse(localStorage.getItem(CHIAVE));
+      const d = JSON.parse(grezzo);
       if (d && Array.isArray(d.soggetti)) return d;
     } catch (e) { console.error(e); }
+    try { localStorage.setItem(CHIAVE + '.danneggiato', grezzo); } catch (e) { console.error(e); }
+    avviso = { testo: 'I dati salvati risultano danneggiati. Ne ho conservato una copia nel dispositivo: ripristina l\'ultima copia di sicurezza.', errore: true };
     return { soggetti: [] };
   }
   function salva() {
-    try { localStorage.setItem(CHIAVE, JSON.stringify(db)); }
-    catch (e) { alert('Non riesco a salvare: la memoria del navigatore è piena o bloccata. Scarica subito una copia di sicurezza.'); }
+    try { localStorage.setItem(CHIAVE, JSON.stringify(db)); return true; }
+    catch (e) { alert('Non riesco a salvare: la memoria del navigatore è piena o bloccata. Scarica subito una copia di sicurezza.'); return false; }
   }
 
   const trovaSoggetto = id => db.soggetti.find(s => s.id === id);
@@ -40,10 +44,17 @@
     }
     return null;
   }
+  const quantiFatti = (p, data) => Object.keys(p.registro[data] || {}).length;
+  // un giorno passato con spunte resta «svolto» anche se poi la scheda cambia
   const completa = (p, data) => {
+    if (!quantiFatti(p, data)) return false;
+    if (data < oggi()) return true;
     const t = trovaSeduta(p, p.agenda[data]);
-    const r = p.registro[data] || {};
-    return !!t && t.seduta.esercizi.length > 0 && t.seduta.esercizi.every(e => r[e.id]);
+    return !!t && t.seduta.esercizi.every(e => p.registro[data][e.id]);
+  };
+  // toglie dal calendario le sedute eliminate, tranne nei giorni già svolti
+  const pulisciAgenda = p => {
+    for (const d of Object.keys(p.agenda)) if (!trovaSeduta(p, p.agenda[d]) && !quantiFatti(p, d)) delete p.agenda[d];
   };
   const conArchivio = p => Object.assign(p, { id: P.nuovoId(), agenda: {}, registro: {} });
 
@@ -201,10 +212,12 @@
     for (let g = 1; g <= quanti; g++) {
       const data = P.iso(new Date(anno, mese, g, 12));
       const t = trovaSeduta(p, p.agenda[data]);
-      const fatta = t && completa(p, data);
-      celle += `<button class="giorno ${t ? 'pieno' : ''} ${data === oggi() ? 'oggi' : ''} ${data === giornoScelto ? 'scelto' : ''}" ${t ? `style="--colore:${t.ciclo.colore}"` : ''}
-        data-az="scegli-giorno" data-id="${data}" aria-label="${esc(dataLunga(data))}${t ? ', ' + esc(t.seduta.nome) : ''}${fatta ? ', completata' : ''}">
-        <b>${g}</b>${t ? `<small>${fatta ? '✓ ' : ''}${esc(t.seduta.nome)}</small>` : ''}</button>`;
+      const fatti = quantiFatti(p, data);
+      const fatta = completa(p, data);
+      const nomeCella = t ? t.seduta.nome : fatti ? 'Svolto' : '';
+      celle += `<button class="giorno ${t || fatti ? 'pieno' : ''} ${data === oggi() ? 'oggi' : ''} ${data === giornoScelto ? 'scelto' : ''}" ${t ? `style="--colore:${t.ciclo.colore}"` : ''}
+        data-az="scegli-giorno" data-id="${data}" aria-label="${esc(dataLunga(data))}${nomeCella ? ', ' + esc(nomeCella) : ''}${fatta ? ', completata' : ''}">
+        <b>${g}</b>${nomeCella ? `<small>${fatta ? '✓ ' : fatti ? '◐ ' : ''}${esc(nomeCella)}</small>` : ''}</button>`;
     }
 
     let dettaglio = '';
@@ -215,7 +228,7 @@
         <section class="scheda">
           <h2>${esc(dataLunga(giornoScelto))}</h2>
           <label>Seduta di questo giorno<select data-campo="assegna"><option value="">Riposo</option>${opzioni}</select></label>
-          ${t ? `<a class="bottone" href="#/g/${s.id}/${p.id}/${giornoScelto}">Apri l'allenamento</a>` : ''}
+          ${t || quantiFatti(p, giornoScelto) ? `<a class="bottone" href="#/g/${s.id}/${p.id}/${giornoScelto}">Apri l'allenamento</a>` : ''}
         </section>`;
     }
 
@@ -233,7 +246,7 @@
         <label>Dal giorno<input type="date" name="inizio" required value="${oggi()}"></label>
         <fieldset><legend>Giorni di allenamento</legend>${GIORNI.map(([n, nome]) => `<label class="spunta"><input type="checkbox" name="giorni" value="${n}">${nome}</label>`).join('')}</fieldset>
         <button>Pianifica</button>
-        <p class="tenue">Sostituisce i giorni pianificati da quella data in poi. Le spunte già fatte restano.</p>
+        <p class="tenue">Sostituisce i giorni pianificati da quella data in poi. I giorni già svolti non vengono toccati.</p>
       </form>`;
   }
 
@@ -242,28 +255,34 @@
   function paginaGiorno(s, p, data, sedutaId) {
     const t = trovaSeduta(p, sedutaId || p.agenda[data]);
     const ritorno = `#/p/${s.id}/${p.id}/${sedutaId ? 'programma' : 'calendario'}`;
-    if (!t) return `<header><a href="${ritorno}" class="indietro">‹ Indietro</a><h1>Nessuna seduta in questo giorno</h1></header>`;
     const registro = p.registro[data] || {};
-    const fatti = t.seduta.esercizi.filter(e => registro[e.id]).length;
+    const previsti = t ? t.seduta.esercizi : [];
+    // esercizi svolti quel giorno che non fanno più parte della seduta
+    const altri = Object.keys(registro).filter(id => !previsti.some(e => e.id === id))
+      .map(id => ({ ...registro[id], id, note: 'Svolto quel giorno' }));
+    const lista = previsti.concat(altri);
+    if (!t && !lista.length) return `<header><a href="${ritorno}" class="indietro">‹ Indietro</a><h1>Nessuna seduta in questo giorno</h1></header>`;
+    const fatti = lista.filter(e => registro[e.id]).length;
+    const colore = t ? t.ciclo.colore : '#6b7785';
     const regola = (e, v, chiave, etichetta, valore, passo) => `
       <div class="regola"><span>${etichetta}</span>
         <div><button data-az="varia" data-id="${e.id}" data-chiave="${chiave}" data-passo="${-passo}" aria-label="Diminuisci ${etichetta}">−</button>
         <output class="${String(valore).length > 6 ? 'lungo' : ''}">${esc(valore === '' ? '–' : valore)}</output>
         <button data-az="varia" data-id="${e.id}" data-chiave="${chiave}" data-passo="${passo}" aria-label="Aumenta ${etichetta}">+</button></div></div>`;
     return `
-      <header class="testata-giorno" style="--colore:${t.ciclo.colore}">
+      <header class="testata-giorno" style="--colore:${colore}">
         <div class="riga"><a href="${ritorno}" class="indietro cresce">‹ Indietro</a>
           ${document.fullscreenEnabled ? '<button class="icona" data-az="schermo">⛶ Schermo intero</button>' : ''}</div>
-        <h1>${esc(t.seduta.nome)}</h1>
-        <p>${esc(s.nome)} · ${esc(t.ciclo.nome)}</p>
+        <h1>${esc(t ? t.seduta.nome : 'Allenamento svolto')}</h1>
+        <p>${esc(s.nome)}${t ? ' · ' + esc(t.ciclo.nome) : ''}</p>
         <label class="data">Data<input type="date" value="${data}" data-campo="data-giorno"></label>
-        <p><strong>${fatti} di ${t.seduta.esercizi.length}</strong> esercizi fatti</p>
-        <progress max="${t.seduta.esercizi.length || 1}" value="${fatti}"></progress>
+        <p><strong>${fatti} di ${lista.length}</strong> esercizi fatti</p>
+        <progress max="${lista.length || 1}" value="${fatti}"></progress>
       </header>
-      <ol class="elenco">${t.seduta.esercizi.map(e => {
+      <ol class="elenco">${lista.map(e => {
         const fatto = registro[e.id];
         const v = fatto || e; // se è fatto si vedono i valori usati quel giorno
-        return `<li class="scheda esercizio ${fatto ? 'fatto' : ''}" style="--colore:${t.ciclo.colore}">
+        return `<li class="scheda esercizio ${fatto ? 'fatto' : ''}" style="--colore:${colore}">
           <label class="titolo-es"><input type="checkbox" data-campo="fatto" data-id="${e.id}" ${fatto ? 'checked' : ''}><strong>${esc(e.nome || 'Esercizio')}</strong></label>
           ${e.note ? `<p class="tenue">${esc(e.note)}</p>` : ''}
           <div class="regole">
@@ -272,10 +291,10 @@
             ${regola(e, v, 'peso', 'Peso kg', v.peso, 2.5)}
             ${regola(e, v, 'recupero', 'Recupero s', v.recupero, 15)}
           </div>
-          ${v.recupero ? `<button class="secondario" data-az="timer" data-id="${v.recupero}">⏱ Avvia recupero ${v.recupero}s</button>` : ''}
+          ${v.recupero ? `<button class="secondario" data-az="timer" data-id="${esc(v.recupero)}">⏱ Avvia recupero ${esc(v.recupero)}s</button>` : ''}
         </li>`;
       }).join('')}</ol>
-      <p class="tenue centro">Le modifiche a pesi e ripetizioni valgono anche per le prossime volte di questa seduta.</p>`;
+      <p class="tenue centro">Le modifiche di oggi e dei giorni futuri aggiornano la scheda. Sui giorni passati già spuntati correggono solo quel giorno.</p>`;
   }
 
   /* ---------- Cronometro di recupero ---------- */
@@ -330,7 +349,7 @@
       case 'nuovo-ciclo': p.cicli.push(P.nuovoCiclo('', p.cicli.length)); break;
       case 'elimina-ciclo':
         if (!conferma('Eliminare il ciclo con le sue sedute?')) return;
-        p.cicli = p.cicli.filter(c => c.id !== id); break;
+        p.cicli = p.cicli.filter(c => c.id !== id); pulisciAgenda(p); break;
       case 'nuova-seduta': {
         const c = p.cicli.find(x => x.id === id);
         c.sedute.push(P.nuovaSeduta('Seduta ' + (c.sedute.length + 1))); break;
@@ -344,7 +363,7 @@
       case 'elimina-seduta': {
         if (!conferma('Eliminare la seduta?')) return;
         const t = trovaSeduta(p, id);
-        t.ciclo.sedute = t.ciclo.sedute.filter(x => x.id !== id); break;
+        t.ciclo.sedute = t.ciclo.sedute.filter(x => x.id !== id); pulisciAgenda(p); break;
       }
       case 'nuovo-esercizio': trovaSeduta(p, id).seduta.esercizi.push(P.nuovoEsercizio()); break;
       case 'elimina-esercizio': case 'su': case 'giu': {
@@ -368,14 +387,15 @@
       case 'scegli-giorno': giornoScelto = id; return disegna();
       case 'varia': {
         const chiave = b.dataset.chiave, passo = Number(b.dataset.passo);
-        const e = tuttiEsercizi(p).find(x => x.e.id === id).e;
+        const trovato = tuttiEsercizi(p).find(x => x.e.id === id);
         const registrato = (p.registro[extra] || {})[id];
+        const e = trovato && !(registrato && extra < oggi()) ? trovato.e : null;
         const base = registrato || e;
         let v;
         if (chiave === 'peso') v = Math.max(0, Math.round(((Number(base.peso) || 0) + passo) * 100) / 100);
         else if (chiave === 'recupero') v = Math.max(0, (base.recupero || 0) + passo);
         else v = P.varia(base[chiave], passo);
-        e[chiave] = v;
+        if (e) e[chiave] = v;
         if (registrato) registrato[chiave] = v;
         break;
       }
@@ -427,13 +447,15 @@
       // la seduta aperta segue la nuova data
       return vai(`#/g/${s.id}/${p.id}/${el.value}/${sd}`);
     } else if (campo === 'fatto') {
-      const e = tuttiEsercizi(p).find(x => x.e.id === id).e;
+      const trovato = tuttiEsercizi(p).find(x => x.e.id === id);
       const r = p.registro[extra] || (p.registro[extra] = {});
-      if (el.checked) {
+      if (el.checked && trovato) {
+        const e = trovato.e;
         r[id] = { nome: e.nome, serie: e.serie, ripetizioni: e.ripetizioni, peso: e.peso, recupero: e.recupero };
         // una seduta svolta compare nel calendario
-        if (!p.agenda[extra]) p.agenda[extra] = extra2 || '';
+        if (!trovaSeduta(p, p.agenda[extra])) p.agenda[extra] = extra2 || p.agenda[extra];
       } else delete r[id];
+      if (!Object.keys(r).length) delete p.registro[extra];
       salva(); return disegna();
     }
     salva();
@@ -465,8 +487,8 @@
       const giorni = dati.getAll('giorni').map(Number);
       if (!giorni.length) return alert('Scegli almeno un giorno della settimana.');
       const inizio = dati.get('inizio');
-      for (const d of Object.keys(p.agenda)) if (d >= inizio) delete p.agenda[d];
-      Object.assign(p.agenda, P.pianifica(p, inizio, giorni));
+      for (const d of Object.keys(p.agenda)) if (d >= inizio && !quantiFatti(p, d)) delete p.agenda[d];
+      for (const [d, sd] of Object.entries(P.pianifica(p, inizio, giorni))) if (!quantiFatti(p, d)) p.agenda[d] = sd;
       const d = P.daIso(inizio);
       meseVisto = { anno: d.getFullYear(), mese: d.getMonth() };
       giornoScelto = '';
@@ -486,10 +508,20 @@
   /* Ripulisce una copia di sicurezza prima di usarla: identificativi e colori devono essere sicuri. */
   function copiaValida(d) {
     const idOk = x => typeof x === 'string' && /^[a-z0-9]+$/.test(x);
-    return d && Array.isArray(d.soggetti) && d.soggetti.every(s => idOk(s.id) && Array.isArray(s.membri) && Array.isArray(s.programmi) &&
-      s.programmi.every(p => idOk(p.id) && Array.isArray(p.cicli) && p.agenda && p.registro &&
-        p.cicli.every(c => idOk(c.id) && P.coloreValido(c.colore) && Number.isInteger(c.settimane) && Array.isArray(c.sedute) &&
-          c.sedute.every(x => idOk(x.id) && Array.isArray(x.esercizi) && x.esercizi.every(e => idOk(e.id) && Number.isFinite(e.recupero))))));
+    const oggetto = x => !!x && typeof x === 'object' && !Array.isArray(x);
+    const testo = x => typeof x === 'string';
+    const valori = e => oggetto(e) && testo(e.nome) && testo(e.serie) && testo(e.ripetizioni) &&
+      (e.peso === '' || Number.isFinite(e.peso)) && Number.isFinite(e.recupero);
+    const data = x => /^\d{4}-\d{2}-\d{2}$/.test(x);
+    return oggetto(d) && Array.isArray(d.soggetti) && d.soggetti.every(s => oggetto(s) && idOk(s.id) && testo(s.nome) &&
+      Array.isArray(s.membri) && s.membri.every(testo) && Array.isArray(s.programmi) &&
+      s.programmi.every(p => oggetto(p) && idOk(p.id) && testo(p.nome) && Array.isArray(p.cicli) &&
+        oggetto(p.agenda) && Object.entries(p.agenda).every(([k, v]) => data(k) && (v === '' || idOk(v))) &&
+        oggetto(p.registro) && Object.entries(p.registro).every(([k, r]) => data(k) && oggetto(r) &&
+          Object.entries(r).every(([id, e]) => idOk(id) && valori(e))) &&
+        p.cicli.every(c => oggetto(c) && idOk(c.id) && testo(c.nome) && P.coloreValido(c.colore) && Number.isInteger(c.settimane) && Array.isArray(c.sedute) &&
+          c.sedute.every(x => oggetto(x) && idOk(x.id) && testo(x.nome) && Array.isArray(x.esercizi) &&
+            x.esercizi.every(e => valori(e) && idOk(e.id) && testo(e.note))))));
   }
 
   async function caricaFile(el) {
@@ -503,8 +535,10 @@
         const d = JSON.parse(await file.text());
         if (!copiaValida(d)) throw new Error('Questo file non è una copia di sicurezza valida.');
         if (db.soggetti.length && !window.confirm('I dati attuali saranno sostituiti da quelli della copia. Continuare?')) return;
-        db = d; salva();
-        avviso = { testo: 'Copia ripristinata.' };
+        const prima = db;
+        db = d;
+        if (!salva()) db = prima;
+        else avviso = { testo: 'Copia ripristinata.' };
         return disegna();
       }
       aggiungiImportato(s, await window.Importa.leggiFile(file));
@@ -515,6 +549,13 @@
     }
   }
 
+  // un'altra finestra ha salvato: si rileggono i dati per non sovrascriverli
+  window.addEventListener('storage', ev => {
+    if (ev.key !== CHIAVE && ev.key !== null) return;
+    db = leggi();
+    disegna();
+  });
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(e => console.warn(e));
   window.addEventListener('hashchange', () => { fermaTimer(); window.scrollTo(0, 0); disegna(); });
   disegna();
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {

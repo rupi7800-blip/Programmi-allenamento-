@@ -51,6 +51,7 @@
       p,
       ciclo(nome, settimane) {
         const esistente = p.cicli.find(c => c.nome.toLowerCase() === testo(nome).toLowerCase());
+        if (esistente && esistente === ciclo) return;
         if (esistente) { ciclo = esistente; }
         else { ciclo = nuovoCiclo(testo(nome), p.cicli.length, settimane); p.cicli.push(ciclo); }
         seduta = null;
@@ -130,11 +131,12 @@
     const s = v('seduta');
     if (s) b.seduta(/^\d+$/.test(s) ? 'Seduta ' + s : s);
     const nome = v('nome');
-    if (!nome) return;
+    if (!nome) return !!(c || s);
     let serie = v('serie'), ripetizioni = v('ripetizioni');
     const m = serie.match(SERIE_RIP);
     if (m) { serie = m[1]; ripetizioni = ripetizioni || m[2]; }
     b.esercizio({ nome, serie, ripetizioni, peso: v('peso'), recupero: v('recupero'), note: v('note') });
+    return true;
   }
 
   /* ---------- Tabelle senza separatori (tipiche dei PDF) ---------- */
@@ -194,7 +196,7 @@
         if (celle.every(c => /^\s*:?-*:?\s*$/.test(c))) continue;
         const nuova = intestazione(celle);
         if (nuova) { col = nuova; continue; }
-        if (col) { rigaTabella(b, col, celle); continue; }
+        if (col) { if (!rigaTabella(b, col, celle)) ignorate.push(originale.trim()); continue; }
         if (riga.startsWith('|')) riga = celle.map(c => c.trim()).filter(Boolean).join(' ');
       }
 
@@ -260,7 +262,7 @@
           }
           continue;
         }
-        if (col) rigaTabella(b, col, celle);
+        if (!col || !rigaTabella(b, col, celle)) ignorate.push(foglio.nome + ': ' + piene.join(' '));
       }
     }
     if (!trovata) {
@@ -269,6 +271,29 @@
     }
     b.p.nome = nomePredefinito || 'Programma';
     return { programma: b.p, ignorate };
+  }
+
+  /* ---------- CSV ---------- */
+
+  function righeCsv(contenuto) {
+    const s = String(contenuto).replace(/^\uFEFF/, '');
+    const prima = s.split('\n')[0];
+    const sep = prima.split(';').length > prima.split(',').length ? ';' : ',';
+    const righe = [[]];
+    let cella = '', virgolette = false;
+    for (let i = 0; i < s.length; i++) {
+      const c = s[i];
+      if (virgolette) {
+        if (c !== '"') cella += c;
+        else if (s[i + 1] === '"') { cella += '"'; i++; }
+        else virgolette = false;
+      } else if (c === '"' && !cella) virgolette = true;
+      else if (c === sep) { righe[righe.length - 1].push(cella); cella = ''; }
+      else if (c === '\n') { righe[righe.length - 1].push(cella); cella = ''; righe.push([]); }
+      else if (c !== '\r') cella += c;
+    }
+    righe[righe.length - 1].push(cella);
+    return righe;
   }
 
   /* ---------- JSON ---------- */
@@ -352,7 +377,7 @@
 
   const api = {
     COLORI, nuovoId, coloreValido, tempo, numero, varia, iso, daIso, pianifica, contaEsercizi,
-    nuovoEsercizio, nuovaSeduta, nuovoCiclo, rigaEsercizio, daTesto, daFogli, daOggetto
+    nuovoEsercizio, nuovaSeduta, nuovoCiclo, rigaEsercizio, daTesto, daFogli, daOggetto, righeCsv
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else radice.Programma = api;

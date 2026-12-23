@@ -98,7 +98,9 @@
       try { dati = JSON.parse(await file.text()); }
       catch (e) { throw new Error('Il file JSON ha un errore di scrittura: ' + e.message); }
       esito = { programma: P.daOggetto(dati, nome), ignorate: [] };
-    } else if (est === 'txt' || est === 'md' || est === 'markdown' || est === 'csv') {
+    } else if (est === 'csv') {
+      esito = P.daFogli([{ nome, righe: P.righeCsv(await file.text()) }], nome);
+    } else if (est === 'txt' || est === 'md' || est === 'markdown') {
       esito = P.daTesto(await file.text(), nome);
     } else if (est === 'pdf') {
       esito = P.daTesto(await testoPdf(await file.arrayBuffer()), nome);

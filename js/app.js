@@ -75,7 +75,8 @@
 
   function disegna() {
     const { pagina, s, p, extra, extra2 } = contesto();
-    document.body.classList.toggle('intera', pagina === 'g');
+    document.body.classList.toggle('tema-blu', !!s && s.tema === 'blu');
+    document.body.classList.toggle('con-barra', !!p && (pagina === 'p' || pagina === 'g'));
     if (pagina === 's' && s) app.innerHTML = paginaSoggetto(s);
     else if (pagina === 'p' && p) app.innerHTML = paginaProgramma(s, p, extra || 'programma');
     else if (pagina === 'g' && p && /^\d{4}-\d{2}-\d{2}$/.test(extra || '')) app.innerHTML = paginaGiorno(s, p, extra, extra2);
@@ -85,6 +86,17 @@
 
   const riquadroAvviso = () => avviso ? `<div class="avviso ${avviso.errore ? 'errore' : ''}" role="status">${esc(avviso.testo)}${
     avviso.righe && avviso.righe.length ? `<details><summary>${avviso.righe.length} righe non riconosciute</summary><ul>${avviso.righe.map(r => `<li>${esc(r)}</li>`).join('')}</ul></details>` : ''}</div>` : '';
+
+  const testata = (titolo, sotto, indietro, destra = '') => `
+    <header class="top">
+      ${indietro ? `<a class="icbtn" href="${indietro}" aria-label="Indietro">‹</a>` : '<img src="icona.svg" alt="" class="top-logo">'}
+      <div class="top-t"><h1>${esc(titolo)}</h1>${sotto ? `<small>${esc(sotto)}</small>` : ''}</div>${destra}
+    </header>`;
+  const barra = (s, p, attiva) => `
+    <nav class="barra">${[['atleti', '#/', '👥', 'Atleti'], ['programma', `#/p/${s.id}/${p.id}/programma`, '📋', 'Programma'],
+      ['calendario', `#/p/${s.id}/${p.id}/calendario`, '📅', 'Calendario'], ['oggi', `#/g/${s.id}/${p.id}/${oggi()}`, '🏋️', 'Oggi']]
+      .map(([k, h, i, n]) => `<a href="${h}" class="${k === attiva ? 'attiva' : ''}"><i aria-hidden="true">${i}</i>${n}</a>`).join('')}</nav>`;
+  const sceltaAspetto = (valore, extra) => `<select ${extra}><option value="rosso">Rosso (TrainingLab)</option><option value="blu" ${valore === 'blu' ? 'selected' : ''}>Blu (Renese)</option></select>`;
 
   /* ---------- Pagina iniziale ---------- */
 
@@ -96,13 +108,14 @@
         <button class="secondario" data-az="elimina-soggetto" data-id="${s.id}" aria-label="Elimina ${esc(s.nome)}">Elimina</button>
       </li>`).join('');
     return `
-      <header><h1>Schede di allenamento</h1></header>
+      ${testata('Schede di allenamento', 'Atleti e gruppi')}
       ${riquadroAvviso()}
       <ul class="elenco">${schede || '<li class="vuoto">Nessun atleta o gruppo. Aggiungine uno qui sotto.</li>'}</ul>
       <form class="scheda" data-modulo="soggetto">
         <h2>Nuovo atleta o gruppo</h2>
         <label>Nome<input name="nome" required maxlength="80" autocomplete="off"></label>
         <label>Tipo<select name="tipo"><option value="atleta">Atleta</option><option value="gruppo">Gruppo</option></select></label>
+        <label>Aspetto${sceltaAspetto('rosso', 'name="tema"')}</label>
         <label>Atleti del gruppo (uno per riga, facoltativo)<textarea name="membri" rows="3"></textarea></label>
         <button>Aggiungi</button>
       </form>
@@ -127,8 +140,8 @@
         <button class="secondario" data-az="elimina-programma" data-id="${p.id}">Elimina</button>
       </li>`).join('');
     return `
-      <header><a href="#/" class="indietro">‹ Atleti e gruppi</a><h1>${esc(s.nome)}</h1>
-        ${s.membri.length ? `<p class="tenue">${s.membri.map(esc).join(', ')}</p>` : ''}</header>
+      ${testata(s.nome, s.tipo === 'gruppo' ? 'Gruppo' : 'Atleta', '#/')}
+      ${s.membri.length ? `<p class="tenue">${s.membri.map(esc).join(', ')}</p>` : ''}
       ${riquadroAvviso()}
       <ul class="elenco">${programmi || '<li class="vuoto">Nessun programma.</li>'}</ul>
       <section class="scheda">
@@ -138,6 +151,7 @@
           <button class="secondario" data-az="nuovo-programma">Crea a mano</button>
         </div>
         <p class="tenue">JSON, testo, Markdown, PDF, Word (.docx), Excel.</p>
+        <label>Aspetto${sceltaAspetto(s.tema, 'data-campo="tema"')}</label>
         <details><summary>Oppure incolla il testo</summary>
           <form data-modulo="incolla">
             <textarea name="testo" rows="10" required placeholder="# Forza base&#10;## Ciclo 1 - 4 settimane&#10;### Seduta A&#10;- Squat 4x8 40kg rec 90s&#10;- Plank 3x30&quot; rec 1'"></textarea>
@@ -151,14 +165,11 @@
 
   function paginaProgramma(s, p, scheda) {
     return `
-      <header><a href="#/s/${s.id}" class="indietro">‹ ${esc(s.nome)}</a>
-        <input class="titolo" value="${esc(p.nome)}" data-campo="nome-programma" aria-label="Nome del programma"></header>
-      <nav class="linguette">
-        <a href="#/p/${s.id}/${p.id}/programma" class="${scheda === 'programma' ? 'attiva' : ''}">Programma</a>
-        <a href="#/p/${s.id}/${p.id}/calendario" class="${scheda === 'calendario' ? 'attiva' : ''}">Calendario</a>
-      </nav>
+      ${testata(s.nome, scheda === 'calendario' ? 'Calendario' : 'Programma', '#/s/' + s.id)}
+      <input class="titolo" value="${esc(p.nome)}" data-campo="nome-programma" aria-label="Nome del programma">
       ${riquadroAvviso()}
-      ${scheda === 'calendario' ? calendario(s, p) : editore(s, p)}`;
+      ${scheda === 'calendario' ? calendario(s, p) : editore(s, p)}
+      ${barra(s, p, scheda === 'calendario' ? 'calendario' : 'programma')}`;
   }
 
   function editore(s, p) {
@@ -264,7 +275,8 @@
     const altri = Object.keys(registro).filter(id => !previsti.some(e => e.id === id))
       .map(id => ({ ...registro[id], id, note: 'Svolto quel giorno' }));
     const lista = previsti.concat(altri);
-    if (!t && !lista.length) return `<header><a href="${ritorno}" class="indietro">‹ Indietro</a><h1>Nessuna seduta in questo giorno</h1></header>`;
+    if (!t && !lista.length) return testata(s.nome, dataLunga(data), ritorno) +
+      `<p class="scheda">Nessuna seduta in questo giorno. Scegli il giorno sul calendario.</p>${barra(s, p, 'oggi')}`;
     const fatti = lista.filter(e => registro[e.id]).length;
     const colore = t ? t.ciclo.colore : '#6b7785';
     const regola = (e, v, chiave, etichetta, valore, passo) => `
@@ -273,15 +285,14 @@
         <output class="${String(valore).length > 6 ? 'lungo' : ''}">${esc(valore === '' ? '–' : valore)}</output>
         <button data-az="varia" data-id="${e.id}" data-chiave="${chiave}" data-passo="${passo}" aria-label="Aumenta ${etichetta}">+</button></div></div>`;
     return `
-      <header class="testata-giorno" style="--colore:${colore}">
-        <div class="riga"><a href="${ritorno}" class="indietro cresce">‹ Indietro</a>
-          ${document.fullscreenEnabled ? '<button class="icona" data-az="schermo">⛶ Schermo intero</button>' : ''}</div>
-        <h1>${esc(t ? t.seduta.nome : 'Allenamento svolto')}</h1>
-        <p>${esc(s.nome)}${t ? ' · ' + esc(t.ciclo.nome) : ''}</p>
+      ${testata(s.nome, dataLunga(data), ritorno, document.fullscreenEnabled ? '<button class="icbtn" data-az="schermo" aria-label="Schermo intero">⛶</button>' : '')}
+      <section class="testata-giorno" style="--colore:${colore}">
+        <h2>${esc(t ? t.seduta.nome : 'Allenamento svolto')}</h2>
+        <p class="tenue">${t ? esc(t.ciclo.nome) : ''}</p>
         <label class="data">Data<input type="date" value="${data}" data-campo="data-giorno"></label>
         <p><strong>${fatti} di ${lista.length}</strong> esercizi fatti</p>
         <progress max="${lista.length || 1}" value="${fatti}"></progress>
-      </header>
+      </section>
       <ol class="elenco">${lista.map(e => {
         const fatto = registro[e.id];
         const v = fatto || e; // se è fatto si vedono i valori usati quel giorno
@@ -297,7 +308,8 @@
           ${v.recupero ? `<button class="secondario" data-az="timer" data-id="${esc(v.recupero)}">⏱ Avvia recupero ${esc(v.recupero)}s</button>` : ''}
         </li>`;
       }).join('')}</ol>
-      <p class="tenue centro">Le modifiche di oggi e dei giorni futuri aggiornano la scheda. Sui giorni passati già spuntati correggono solo quel giorno.</p>`;
+      <p class="tenue centro">Le modifiche di oggi e dei giorni futuri aggiornano la scheda. Sui giorni passati già spuntati correggono solo quel giorno.</p>
+      ${barra(s, p, 'oggi')}`;
   }
 
   /* ---------- Cronometro di recupero ---------- */
@@ -429,6 +441,7 @@
     const id = el.dataset.id;
 
     if (campo === 'nome-programma') p.nome = el.value.trim() || p.nome;
+    else if (campo === 'tema') { s.tema = el.value === 'blu' ? 'blu' : 'rosso'; salva(); return disegna(); }
     else if (campo === 'nome-ciclo') p.cicli.find(c => c.id === id).nome = el.value;
     else if (campo === 'settimane') p.cicli.find(c => c.id === id).settimane = Math.min(52, Math.max(1, parseInt(el.value, 10) || 1));
     else if (campo === 'colore') {
@@ -478,7 +491,7 @@
       const nome = dati.get('nome').trim();
       if (!nome) return;
       const nuovo = {
-        id: P.nuovoId(), nome, tipo: dati.get('tipo') === 'gruppo' ? 'gruppo' : 'atleta',
+        id: P.nuovoId(), nome, tipo: dati.get('tipo') === 'gruppo' ? 'gruppo' : 'atleta', tema: dati.get('tema') === 'blu' ? 'blu' : 'rosso',
         membri: dati.get('membri').split('\n').map(x => x.trim()).filter(Boolean), programmi: []
       };
       db.soggetti.push(nuovo); salva(); return vai('#/s/' + nuovo.id);
@@ -509,7 +522,9 @@
     const np = conArchivio(esito.programma);
     s.programmi.push(np);
     salva();
-    avviso = { testo: `Programma letto: ${np.cicli.length} cicli, ${P.contaEsercizi(np)} esercizi. Controlla e correggi qui sotto.`, righe: esito.ignorate };
+    const senzaNome = np.cicli.flatMap(c => c.sedute.flatMap(x => x.esercizi)).filter(e => !e.nome).length;
+    avviso = { testo: `Programma letto: ${np.cicli.length} cicli, ${P.contaEsercizi(np)} esercizi. ` +
+      (senzaNome ? `Attenzione: ${senzaNome} esercizi sono senza nome.` : 'Controlla e correggi qui sotto.'), righe: esito.ignorate, errore: senzaNome > 0 };
     vai(`#/p/${s.id}/${np.id}`);
   }
 

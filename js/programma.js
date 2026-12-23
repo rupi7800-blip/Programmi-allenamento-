@@ -33,10 +33,15 @@
 
   /* ---------- Costruzione ---------- */
 
-  const nuovoEsercizio = (d = {}) => ({
-    id: nuovoId(), nome: testo(d.nome), serie: testo(d.serie), ripetizioni: testo(d.ripetizioni),
-    peso: d.peso === '' || d.peso === undefined ? '' : numero(d.peso), recupero: tempo(d.recupero), note: testo(d.note)
-  });
+  const nuovoEsercizio = (d = {}) => {
+    const carico = testo(d.peso);
+    const semplice = /^\d+(?:[.,]\d+)?\s*(?:kg)?\.?$/i.test(carico);
+    return {
+      id: nuovoId(), nome: testo(d.nome), serie: testo(d.serie), ripetizioni: testo(d.ripetizioni),
+      peso: semplice ? numero(carico) : '', recupero: tempo(d.recupero),
+      note: [testo(d.note), carico && !semplice && !/^[-–]$/.test(carico) ? 'Carico: ' + carico : ''].filter(Boolean).join(' · ')
+    };
+  };
   const nuovaSeduta = nome => ({ id: nuovoId(), nome: nome || 'Seduta', esercizi: [] });
   const nuovoCiclo = (nome, i, settimane, colore) => ({
     id: nuovoId(), nome: nome || 'Ciclo ' + (i + 1),
@@ -298,44 +303,136 @@
 
   /* ---------- JSON ---------- */
 
+  // "Nome_Esercizio", "nome esercizio", "NOME" diventano confrontabili
+  const chiave = k => String(k).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[\s_.\-]+/g, '');
+  const eOggetto = v => !!v && typeof v === 'object' && !Array.isArray(v);
   const prendi = (o, ...chiavi) => {
-    for (const k of chiavi) if (o && o[k] !== undefined && o[k] !== null) return o[k];
+    if (!eOggetto(o)) return undefined;
+    const mappa = {};
+    for (const k of Object.keys(o)) mappa[chiave(k)] = o[k];
+    for (const k of chiavi) if (mappa[k] !== undefined && mappa[k] !== null && mappa[k] !== '') return mappa[k];
+    return undefined;
   };
-  const elenco = v => Array.isArray(v) ? v : [];
+
+  const K = {
+    cicli: ['cicli', 'ciclo', 'mesocicli', 'fasi', 'cycles', 'phases'],
+    blocchi: ['blocchi', 'sezioni', 'parti', 'circuiti', 'blocks', 'sections', 'workout'],
+    sedute: ['sedute', 'giorni', 'allenamenti', 'sessioni', 'giornate', 'schede', 'days', 'sessions', 'workouts'],
+    esercizi: ['esercizi', 'listaesercizi', 'exercises', 'movimenti', 'drills', 'items', 'attivita'],
+    nome: ['nome', 'nomeesercizio', 'esercizio', 'name', 'exercise', 'exercisename', 'titolo', 'title', 'movimento', 'attivita'],
+    serie: ['serie', 'sets', 'set', 'giri', 'rounds'],
+    ripetizioni: ['ripetizioni', 'rip', 'reps', 'rep', 'repetitions', 'ripetute'],
+    durata: ['durata', 'duration', 'tempo', 'time', 'duratasec', 'secondi', 'duratamin', 'minuti'],
+    peso: ['peso', 'pesokg', 'carico', 'caricokg', 'kg', 'load', 'weight', 'intensita'],
+    recupero: ['recupero', 'recuperosec', 'rec', 'pausa', 'riposo', 'rest', 'restsec'],
+    note: ['note', 'nota', 'notes', 'descrizione', 'description', 'indicazioni', 'dettagli', 'esecuzione', 'consigli']
+  };
+  const valore = (o, campo) => prendi(o, ...K[campo]);
+  const nomeDi = o => {
+    let v = prendi(o, 'nome', 'name', 'titolo', 'title', 'giorno', 'fase', 'blocco');
+    return typeof v === 'number' ? '' : testo(v);
+  };
+
+  // un elenco può essere scritto anche come oggetto: { "Seduta A": [...] }
+  function elenco(v, contenuto) {
+    if (Array.isArray(v)) return v;
+    if (!eOggetto(v)) return [];
+    if (contenuto && valore(v, contenuto)) return [v];
+    return Object.entries(v).map(([k, x]) => Array.isArray(x) ? { nome: k, [contenuto]: x }
+      : eOggetto(x) ? { nome: k, ...x } : { nome: k, ripetizioni: x });
+  }
+
+  function nomeEsercizio(e) {
+    let v = valore(e, 'nome');
+    if (eOggetto(v)) v = valore(v, 'nome');
+    if (typeof v === 'string') return v;
+    // chiavi inattese: "nome_it", "esercizio_1", ...
+    const altra = Object.keys(e).find(k => /nome|name|eserc|exerc/.test(chiave(k)) && typeof e[k] === 'string');
+    if (altra) return e[altra];
+    const note = [].concat(...Object.values(K)).filter(k => !K.nome.includes(k)).concat('id', 'tipo', 'ciclo', 'seduta', 'giorno', 'colore', 'video', 'link');
+    const libera = Object.keys(e).find(k => !note.includes(chiave(k)) && typeof e[k] === 'string' && /[a-z]{3}/i.test(e[k]));
+    return libera ? e[libera] : '';
+  }
+
+  function esercizioDa(e, blocco) {
+    if (typeof e === 'string') { const d = rigaEsercizio(e); if (blocco) d.note = [blocco, d.note].filter(Boolean).join(' · '); return nuovoEsercizio(d); }
+    if (!eOggetto(e)) return null;
+    // { "Squat": { "serie": 3 } }
+    const chiavi = Object.keys(e);
+    if (chiavi.length === 1 && eOggetto(e[chiavi[0]])) e = { nome: chiavi[0], ...e[chiavi[0]] };
+    let ripetizioni = valore(e, 'ripetizioni');
+    let durata = valore(e, 'durata');
+    if (typeof durata === 'number') durata = durata + (prendi(e, 'duratamin', 'minuti') !== undefined ? ' min' : '"');
+    const note = [blocco, testo(valore(e, 'note'))];
+    if (ripetizioni === undefined) ripetizioni = durata;
+    else if (durata !== undefined) note.push('Durata: ' + durata);
+    return nuovoEsercizio({
+      nome: nomeEsercizio(e), serie: valore(e, 'serie'), ripetizioni,
+      peso: valore(e, 'peso'), recupero: valore(e, 'recupero'), note: note.filter(Boolean).join(' · ')
+    });
+  }
+
+  /* Gli esercizi di una seduta, anche se divisi in blocchi (riscaldamento, parte centrale...). */
+  function eserciziDi(seduta) {
+    if (Array.isArray(seduta)) return seduta.map(e => esercizioDa(e)).filter(Boolean);
+    const r = elenco(valore(seduta, 'esercizi'), 'nome').map(e => esercizioDa(e)).filter(Boolean);
+    for (const b of elenco(valore(seduta, 'blocchi'), 'esercizi')) {
+      r.push(...elenco(valore(b, 'esercizi'), 'nome').map(e => esercizioDa(e, nomeDi(b))).filter(Boolean));
+    }
+    return r;
+  }
+
+  /* Elenco piatto di righe con le colonne ciclo e seduta. */
+  function daRighePiatte(righe) {
+    const b = costruttore();
+    for (const r of righe) {
+      const c = testo(prendi(r, 'ciclo', 'fase', 'mesociclo', 'blocco'));
+      if (c) b.ciclo(/^\d+$/.test(c) ? 'Ciclo ' + c : c, prendi(r, 'settimane', 'weeks'));
+      const s = testo(prendi(r, 'seduta', 'giorno', 'allenamento', 'sessione', 'day'));
+      if (s) b.seduta(/^\d+$/.test(s) ? 'Seduta ' + s : s);
+      const e = esercizioDa(r);
+      if (!b.sedutaCorrente()) b.seduta('Seduta 1');
+      b.sedutaCorrente().esercizi.push(e);
+    }
+    return b.p;
+  }
 
   /* Accetta un programma anche parziale e restituisce sempre una struttura valida con identificativi nuovi. */
   function daOggetto(o, nomePredefinito) {
-    if (Array.isArray(o)) o = { cicli: o };
     if (!o || typeof o !== 'object') throw new Error('Il file JSON non contiene un programma.');
-    if (o.programma && typeof o.programma === 'object') o = o.programma;
+    if (eOggetto(prendi(o, 'programma', 'scheda', 'piano'))) o = prendi(o, 'programma', 'scheda', 'piano');
+    const nome = (eOggetto(o) && nomeDi(o)) || nomePredefinito || 'Programma';
 
-    let cicli = prendi(o, 'cicli', 'fasi', 'mesocicli', 'blocchi', 'cycles');
-    if (!cicli) cicli = [{ sedute: prendi(o, 'sedute', 'giorni', 'allenamenti', 'sessioni', 'days') || [{ nome: 'Seduta 1', esercizi: prendi(o, 'esercizi', 'exercises') }] }];
-    // lista piatta di esercizi
-    if (cicli.length && cicli.every(c => c && !prendi(c, 'sedute', 'giorni', 'allenamenti', 'sessioni', 'days', 'esercizi', 'exercises'))) {
-      cicli = [{ sedute: [{ nome: 'Seduta 1', esercizi: cicli }] }];
+    const lista = Array.isArray(o) ? o : valore(o, 'esercizi');
+    if (Array.isArray(lista) && lista.some(r => prendi(r, 'seduta', 'giorno', 'ciclo') !== undefined && !valore(r, 'esercizi') && !valore(r, 'blocchi'))) {
+      const p = daRighePiatte(lista);
+      p.nome = nome;
+      return p;
     }
 
-    const p = { nome: testo(prendi(o, 'nome', 'titolo', 'name')) || nomePredefinito || 'Programma', cicli: [] };
-    elenco(cicli).forEach((c, i) => {
+    const haDentro = (x, ...campi) => campi.some(c => valore(x, c) !== undefined);
+    let cicli, sedute;
+    if (Array.isArray(o)) {
+      if (o.some(x => haDentro(x, 'sedute'))) cicli = o;
+      else if (o.some(x => haDentro(x, 'esercizi', 'blocchi'))) sedute = o;
+      else sedute = [{ esercizi: o }];
+    } else {
+      cicli = elenco(valore(o, 'cicli'), 'sedute');
+      // "blocchi" sono cicli solo se contengono sedute, altrimenti sono le parti di un allenamento
+      const blocchi = elenco(valore(o, 'blocchi'), 'esercizi');
+      if (!cicli.length && blocchi.some(x => haDentro(x, 'sedute'))) cicli = blocchi;
+      if (!cicli.length) sedute = valore(o, 'sedute') ? elenco(valore(o, 'sedute'), 'esercizi') : [{ ...o, nome: nomeDi(o) }];
+    }
+    if (!cicli || !cicli.length) cicli = [{ sedute }];
+
+    const p = { nome, cicli: [] };
+    cicli.forEach((c, i) => {
       c = c || {};
-      const ciclo = nuovoCiclo(testo(prendi(c, 'nome', 'titolo', 'name')), i, prendi(c, 'settimane', 'weeks'), prendi(c, 'colore', 'color'));
-      const sedute = prendi(c, 'sedute', 'giorni', 'allenamenti', 'sessioni', 'days') || [{ nome: 'Seduta 1', esercizi: prendi(c, 'esercizi', 'exercises') }];
-      elenco(sedute).forEach((s, j) => {
-        s = s || {};
-        const seduta = nuovaSeduta(testo(prendi(s, 'nome', 'giorno', 'titolo', 'name')) || 'Seduta ' + (j + 1));
-        elenco(prendi(s, 'esercizi', 'exercises')).forEach(e => {
-          if (typeof e === 'string') return seduta.esercizi.push(nuovoEsercizio(rigaEsercizio(e)));
-          e = e || {};
-          seduta.esercizi.push(nuovoEsercizio({
-            nome: prendi(e, 'nome', 'esercizio', 'name'),
-            serie: prendi(e, 'serie', 'sets'),
-            ripetizioni: prendi(e, 'ripetizioni', 'rip', 'reps'),
-            peso: prendi(e, 'peso', 'carico', 'kg', 'weight'),
-            recupero: prendi(e, 'recupero', 'rec', 'pausa', 'rest'),
-            note: prendi(e, 'note', 'notes')
-          }));
-        });
+      const ciclo = nuovoCiclo(nomeDi(c), i, prendi(c, 'settimane', 'weeks', 'duratasettimane'), prendi(c, 'colore', 'color'));
+      const interne = valore(c, 'sedute') ? elenco(valore(c, 'sedute'), 'esercizi') : [{ ...(Array.isArray(c) ? { esercizi: c } : c), nome: '' }];
+      interne.forEach((s, j) => {
+        const seduta = nuovaSeduta((eOggetto(s) && nomeDi(s)) || 'Seduta ' + (j + 1));
+        seduta.esercizi = eserciziDi(s || {});
         ciclo.sedute.push(seduta);
       });
       p.cicli.push(ciclo);

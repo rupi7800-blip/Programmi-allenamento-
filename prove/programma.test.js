@@ -89,3 +89,31 @@ prova('CSV separato da virgole, con virgolette', () => {
   const e = P.daFogli([{ nome: 'x', righe: P.righeCsv(t) }], 'x').programma.cicli[0].sedute[0].esercizi[0];
   assert.deepStrictEqual([e.nome, e.serie, e.peso], ['Squat, lento', '3', 22.5]);
 });
+
+const nomi = p => p.cicli.flatMap(c => c.sedute.flatMap(s => s.esercizi.map(e => e.nome)));
+
+prova('JSON con maiuscole e righe piatte', () => {
+  const p = P.daOggetto([{ Ciclo: 1, Seduta: 'A', Esercizio: 'Squat', Serie: 3, Carico: '2x16kg' }, { Ciclo: 2, Seduta: 'A', Nome_Esercizio: 'Stacco' }]);
+  assert.deepStrictEqual(nomi(p), ['Squat', 'Stacco']);
+  assert.strictEqual(p.cicli.length, 2);
+  assert.strictEqual(p.cicli[0].sedute[0].esercizi[0].peso, '');
+  assert.match(p.cicli[0].sedute[0].esercizi[0].note, /2x16kg/);
+});
+
+prova('JSON a blocchi di TrainingLab: una seduta sola', () => {
+  const p = P.daOggetto({ titolo: 'Forza gambe', blocchi: [
+    { nome: 'Riscaldamento', esercizi: [{ nome: 'Corsa', durata: '5 min' }] },
+    { nome: 'Centrale', esercizi: [{ Name: 'Affondi', rip: '10', rec: '30″' }, 'Plank 3x30s'] }] });
+  assert.strictEqual(p.nome, 'Forza gambe');
+  assert.strictEqual(p.cicli.length, 1);
+  assert.strictEqual(p.cicli[0].sedute.length, 1);
+  assert.deepStrictEqual(nomi(p), ['Corsa', 'Affondi', 'Plank']);
+  assert.strictEqual(p.cicli[0].sedute[0].esercizi[0].ripetizioni, '5 min');
+});
+
+prova('JSON con sedute come chiavi e nomi annidati o insoliti', () => {
+  const p = P.daOggetto({ cicli: { 'Adattamento': { sedute: { 'Lunedì': [{ esercizio: { nome: 'Panca' } }, { 'Squat': { serie: 4 } }, { descrizione_breve: 'Ponte glutei', serie: 3 }] } } } });
+  assert.strictEqual(p.cicli[0].nome, 'Adattamento');
+  assert.strictEqual(p.cicli[0].sedute[0].nome, 'Lunedì');
+  assert.deepStrictEqual(nomi(p), ['Panca', 'Squat', 'Ponte glutei']);
+});

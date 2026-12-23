@@ -20,7 +20,7 @@
   let meseDi = '';
   let giornoScelto = '';
   const aperte = new Set();  // sedute aperte nella modifica
-  let giornoPresenza = '', presenzaDi = '';
+  let giornoPresenza = '';
 
   function leggi() {
     let grezzo = null;
@@ -195,7 +195,7 @@
   /* ---------- Atleta o gruppo ---------- */
 
   function paginaSoggetto(s) {
-    if (presenzaDi !== s.id) { presenzaDi = s.id; giornoPresenza = oggi(); }
+    if (!giornoPresenza) giornoPresenza = oggi();
     const programmi = s.programmi.map(p => `
       <li class="scheda riga">
         <a class="cresce" href="#/p/${s.id}/${p.id}"><strong>${esc(p.nome)}</strong>
@@ -781,7 +781,10 @@
     disegna();
   });
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(e => console.warn(e));
-  window.addEventListener('hashchange', () => { fermaTimer(); window.scrollTo(0, 0); disegna(); });
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && giornoPresenza && percorso()[0] === 's') { giornoPresenza = ''; disegna(); }
+  });
+  window.addEventListener('hashchange', () => { fermaTimer(); giornoPresenza = ''; window.scrollTo(0, 0); disegna(); });
   disegna();
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
     navigator.serviceWorker.register('sw.js').catch(e => console.warn(e));

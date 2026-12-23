@@ -1,6 +1,6 @@
 /* Funzionamento senza rete: prima la rete (per avere gli aggiornamenti), poi la copia salvata. */
-const CACHE = 'schede-v3';
-const FILE = ['./', 'index.html', 'css/stile.css', 'js/programma.js', 'js/importa.js', 'js/app.js', 'manifest.webmanifest', 'icona.svg',
+const CACHE = 'schede-v4';
+const FILE = ['./', 'index.html', 'css/stile.css', 'js/programma.js', 'js/presenze.js', 'js/importa.js', 'js/app.js', 'manifest.webmanifest', 'icona.svg',
   'vendor/mammoth.browser.min.js', 'vendor/pdf.min.mjs', 'vendor/pdf.worker.min.mjs', 'vendor/xlsx.full.min.js'];
 
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILE)).then(() => self.skipWaiting())));

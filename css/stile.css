@@ -157,3 +157,21 @@ details.seduta > summary { font-weight: 800; color: var(--testo); font-size: 16p
 .data-seduta input::-webkit-calendar-picker-indicator { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 
 .nota { white-space: pre-line; }
+
+.presenza { display: flex; align-items: flex-end; gap: 10px; margin: 8px 0; }
+.presenza button { flex: 1; }
+.presenza label { margin: 0; width: 86px; }
+.presenza.segnata button { background: #22a45d; color: #fff; }
+.rapporto { width: 100%; margin-bottom: 12px; }
+.azioni-rapporto { margin-bottom: 12px; }
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+th, td { text-align: left; padding: 6px 4px; border-bottom: 1px solid var(--bordo); }
+.io { font-size: 10px; margin-left: 2px; }
+.barra a { min-width: 0; }
+@media print {
+  .senza-stampa, .barra, #timer, .top .icbtn, .top-logo { display: none !important; }
+  body { background: #fff; }
+  .top { position: static; background: #fff; }
+  .top-t h1, .top-t small { color: #000; }
+  .scheda { box-shadow: none; border: 1px solid #ccc; break-inside: avoid; }
+}

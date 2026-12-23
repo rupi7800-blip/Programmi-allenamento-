@@ -2,6 +2,7 @@
 (function () {
   'use strict';
   const P = window.Programma;
+  const R = window.Presenze;
   const CHIAVE = 'allenamento.v1';
   const app = document.getElementById('app');
   const MESI = ['Gennaio', 'Febbraio', 'Marzo', 'Aprile', 'Maggio', 'Giugno', 'Luglio', 'Agosto', 'Settembre', 'Ottobre', 'Novembre', 'Dicembre'];
@@ -19,22 +20,24 @@
   let meseDi = '';
   let giornoScelto = '';
   const aperte = new Set();  // sedute aperte nella modifica
+  let giornoPresenza = '', presenzaDi = '';
 
   function leggi() {
     let grezzo = null;
     try { grezzo = localStorage.getItem(CHIAVE); }
     catch (e) { console.error(e); avviso = { testo: 'Il navigatore blocca la memoria: i dati non verranno salvati.', errore: true }; }
-    if (grezzo === null) return { soggetti: [] };
+    if (grezzo === null) return { soggetti: [], presenze: [] };
     try {
       const d = JSON.parse(grezzo);
       if (d && Array.isArray(d.soggetti)) {
+        if (!Array.isArray(d.presenze)) d.presenze = [];
         try { d.soggetti.forEach(s => s.programmi.forEach(P.aggiorna)); } catch (e) { console.error(e); }
         return d;
       }
     } catch (e) { console.error(e); }
     try { localStorage.setItem(CHIAVE + '.danneggiato', grezzo); } catch (e) { console.error(e); }
     avviso = { testo: 'I dati salvati risultano danneggiati. Ne ho conservato una copia nel dispositivo: ripristina l\'ultima copia di sicurezza.', errore: true };
-    return { soggetti: [] };
+    return { soggetti: [], presenze: [] };
   }
   function salva() {
     try { localStorage.setItem(CHIAVE, JSON.stringify(db)); return true; }
@@ -84,6 +87,7 @@
     if (pagina === 's' && s) app.innerHTML = paginaSoggetto(s);
     else if (pagina === 'p' && p) app.innerHTML = paginaProgramma(s, p, extra || 'programma');
     else if (pagina === 'g' && p && /^\d{4}-\d{2}-\d{2}$/.test(extra || '')) app.innerHTML = paginaGiorno(s, p, extra, extra2);
+    else if (pagina === 'presenze') app.innerHTML = paginaPresenze();
     else app.innerHTML = paginaIniziale();
     avviso = null;
   }
@@ -98,7 +102,7 @@
     </header>`;
   const barra = (s, p, attiva) => `
     <nav class="barra">${[['atleti', '#/', '👥', 'Atleti'], ['programma', `#/p/${s.id}/${p.id}/programma`, '📋', 'Programma'],
-      ['calendario', `#/p/${s.id}/${p.id}/calendario`, '📅', 'Calendario'], ['oggi', `#/g/${s.id}/${p.id}/${oggi()}`, '🏋️', 'Oggi']]
+      ['calendario', `#/p/${s.id}/${p.id}/calendario`, '📅', 'Calendario'], ['oggi', `#/g/${s.id}/${p.id}/${oggi()}`, '🏋️', 'Oggi'], ['presenze', '#/presenze', '📊', 'Presenze']]
       .map(([k, h, i, n]) => `<a href="${h}" class="${k === attiva ? 'attiva' : ''}"><i aria-hidden="true">${i}</i>${n}</a>`).join('')}</nav>`;
   const sceltaAspetto = (valore, extra) => `<select ${extra}><option value="rosso">Rosso (TrainingLab)</option><option value="blu" ${valore === 'blu' ? 'selected' : ''}>Blu (Renese)</option></select>`;
 
@@ -115,6 +119,47 @@
     return null;
   }
 
+  /* ---------- Presenze dell'istruttore ---------- */
+
+  const oreTesto = n => String(n).replace('.', ',') + (n === 1 ? ' ora' : ' ore');
+  const quantePresenze = n => n + (n === 1 ? ' presenza' : ' presenze');
+  const nomeMese = m => MESI[Number(m.slice(5)) - 1] + ' ' + m.slice(0, 4);
+
+  function riquadroPresenza(s, data) {
+    const x = R.trova(db.presenze, s.id, data);
+    return `<div class="presenza ${x ? 'segnata' : ''}">
+      <button class="${x ? '' : 'secondario'}" data-az="presenza" data-id="${data}">${x ? '✓ Istruttore presente' : '✋ Segna la mia presenza'}</button>
+      <label>Ore<input type="number" min="0.25" max="12" step="0.25" value="${esc(x ? x.ore : db.ore || 1)}" data-campo="ore" data-id="${data}"></label>
+    </div>`;
+  }
+
+  function paginaPresenze() {
+    const mesi = R.rapporto(db.presenze);
+    const totale = mesi.reduce((t, m) => t + m.ore, 0);
+    return `
+      ${testata('Presenze istruttore', mesi.length ? quantePresenze(db.presenze.length) + ' · ' + oreTesto(Math.round(totale * 100) / 100) : '', '#/')}
+      ${mesi.length ? `<div class="riga senza-stampa azioni-rapporto">
+        <button data-az="stampa">🖨 Stampa o salva in PDF</button>
+        <button class="secondario" data-az="scarica-presenze">Scarica per Excel</button></div>` : '<p class="scheda">Nessuna presenza segnata. Usa il tasto «Segna la mia presenza» nella pagina di un gruppo o nell\'allenamento del giorno.</p>'}
+      ${mesi.map(m => `
+        <section class="scheda mese-presenze">
+          <h2>${nomeMese(m.mese)}</h2>
+          <p><strong>${quantePresenze(m.presenze)} · ${oreTesto(m.ore)}</strong></p>
+          <table><thead><tr><th>Gruppo o atleta</th><th>Presenze</th><th>Ore</th></tr></thead>
+            <tbody>${m.gruppi.map(g => `<tr><td>${esc(g.nome)}</td><td>${g.presenze}</td><td>${esc(String(g.ore).replace('.', ','))}</td></tr>`).join('')}</tbody></table>
+          <details><summary>Elenco dei giorni</summary>
+            <table><tbody>${m.righe.map(x => `<tr><td>${esc(x.data.split('-').reverse().join('/'))}</td><td>${esc(x.nome)}</td><td>${esc(String(x.ore).replace('.', ','))}</td>
+              <td class="senza-stampa"><button class="icona" data-az="togli-presenza" data-id="${x.data}" data-sid="${x.sid}" aria-label="Togli la presenza">✕</button></td></tr>`).join('')}</tbody></table>
+          </details>
+        </section>`).join('')}`;
+  }
+
+  function scarica(nome, contenuto, tipo) {
+    const url = URL.createObjectURL(new Blob([contenuto], { type: tipo }));
+    Object.assign(document.createElement('a'), { href: url, download: nome }).click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
   /* ---------- Pagina iniziale ---------- */
 
   function paginaIniziale() {
@@ -127,6 +172,7 @@
     return `
       ${testata('Schede di allenamento', 'Atleti e gruppi')}
       ${riquadroAvviso()}
+      <a class="bottone secondario rapporto" href="#/presenze">📊 Rapporto presenze istruttore</a>
       <ul class="elenco">${schede || '<li class="vuoto">Nessun atleta o gruppo. Aggiungine uno qui sotto.</li>'}</ul>
       <form class="scheda" data-modulo="soggetto">
         <h2>Nuovo atleta o gruppo</h2>
@@ -149,6 +195,7 @@
   /* ---------- Atleta o gruppo ---------- */
 
   function paginaSoggetto(s) {
+    if (presenzaDi !== s.id) { presenzaDi = s.id; giornoPresenza = oggi(); }
     const programmi = s.programmi.map(p => `
       <li class="scheda riga">
         <a class="cresce" href="#/p/${s.id}/${p.id}"><strong>${esc(p.nome)}</strong>
@@ -160,6 +207,12 @@
       ${testata(s.nome, s.tipo === 'gruppo' ? 'Gruppo' : 'Atleta', '#/')}
       ${s.membri.length ? `<p class="tenue">${s.membri.map(esc).join(', ')}</p>` : ''}
       ${riquadroAvviso()}
+      <section class="scheda">
+        <h2>Presenza istruttore</h2>
+        <label>Giorno<input type="date" value="${esc(giornoPresenza)}" max="${oggi()}" data-campo="giorno-presenza"></label>
+        ${riquadroPresenza(s, giornoPresenza)}
+        <a href="#/presenze">Vedi il rapporto di tutti i mesi</a>
+      </section>
       <ul class="elenco">${programmi || '<li class="vuoto">Nessun programma.</li>'}</ul>
       <section class="scheda">
         <h2>Prepara il programma con un'IA</h2>
@@ -297,7 +350,7 @@
       const nomeCella = t ? t.seduta.nome : fatti ? 'Svolto' : '';
       celle += `<button class="giorno ${t || fatti ? 'pieno' : ''} ${data === oggi() ? 'oggi' : ''} ${data === giornoScelto ? 'scelto' : ''}" ${t ? `style="--colore:${t.ciclo.colore}"` : ''}
         data-az="scegli-giorno" data-id="${data}" aria-label="${esc(dataLunga(data))}${nomeCella ? ', ' + esc(nomeCella) : ''}${fatta ? ', completata' : ''}">
-        <b>${g}</b>${nomeCella ? `<small>${fatta ? '✓ ' : fatti ? '◐ ' : ''}${esc(nomeCella)}</small>` : ''}</button>`;
+        <b>${g}${R.trova(db.presenze, s.id, data) ? '<span class="io" title="Istruttore presente">👤</span>' : ''}</b>${nomeCella ? `<small>${fatta ? '✓ ' : fatti ? '◐ ' : ''}${esc(nomeCella)}</small>` : ''}</button>`;
     }
 
     let dettaglio = '';
@@ -352,6 +405,7 @@
         <label class="data">Data<input type="date" value="${data}" data-campo="data-giorno"></label>
         ${t && t.seduta.descrizione ? `<p class="tenue">${esc(t.seduta.descrizione)}</p>` : ''}
         ${testoLungo('Indicazioni generali', p.indicazioni)}
+        ${data <= oggi() ? riquadroPresenza(s, data) : ''}
         <p><strong>${fatti} di ${lista.length}</strong> esercizi fatti</p>
         <progress max="${lista.length || 1}" value="${fatti}"></progress>
       </section>
@@ -500,6 +554,26 @@
         navigator.clipboard.writeText(P.RICHIESTA).then(() => { b.textContent = 'Copiata ✓'; }, aMano);
         return;
       }
+      case 'presenza': {
+        const soggetto = s;
+        if (id > oggi()) return alert('Non si può segnare la presenza per un giorno futuro.');
+        if (R.trova(db.presenze, soggetto.id, id)) {
+          if (!conferma('Togliere la presenza di questo giorno?')) return;
+          db.presenze = R.togli(db.presenze, soggetto.id, id);
+        } else {
+          const campo = app.querySelector('[data-campo="ore"]');
+          db.ore = R.oreValide(campo ? campo.value : 1);
+          R.segna(db.presenze, soggetto, id, db.ore);
+        }
+        break;
+      }
+      case 'togli-presenza':
+        if (!conferma('Togliere questa presenza?')) return;
+        db.presenze = R.togli(db.presenze, b.dataset.sid, id); break;
+      case 'stampa':
+        app.querySelectorAll('details').forEach(d => { d.open = true; });
+        return window.print();
+      case 'scarica-presenze': return scarica('presenze-' + oggi() + '.csv', R.csv(db.presenze), 'text/csv;charset=utf-8');
       case 'timer': return avviaTimer(Number(id));
       case 'schermo':
         if (document.fullscreenElement) document.exitFullscreen();
@@ -525,6 +599,17 @@
     if (!campo) return;
     const { s, p, extra, extra2 } = contesto();
     const id = el.dataset.id;
+    if (campo === 'giorno-presenza') {
+      if (!el.value || el.value < '2000') return;
+      giornoPresenza = el.value > oggi() ? oggi() : el.value;
+      return disegna();
+    }
+    if (campo === 'ore') {
+      db.ore = R.oreValide(el.value);
+      if (R.trova(db.presenze, s.id, id)) R.segna(db.presenze, s, id, db.ore);
+      el.value = db.ore;
+      salva(); return;
+    }
 
     if (campo === 'nome-programma') p.nome = el.value.trim() || p.nome;
     else if (campo === 'tema') { s.tema = el.value === 'blu' ? 'blu' : 'rosso'; salva(); return disegna(); }
@@ -645,7 +730,8 @@
       (e.peso === '' || Number.isFinite(e.peso)) && Number.isFinite(e.recupero);
     const data = x => /^\d{4}-\d{2}-\d{2}$/.test(x);
     const forse = x => x === undefined || testo(x);
-    return oggetto(d) && Array.isArray(d.soggetti) && d.soggetti.every(s => oggetto(s) && idOk(s.id) && testo(s.nome) &&
+    return oggetto(d) && (d.presenze === undefined || (Array.isArray(d.presenze) && d.presenze.every(R.valida))) &&
+      (d.ore === undefined || Number.isFinite(d.ore)) && Array.isArray(d.soggetti) && d.soggetti.every(s => oggetto(s) && idOk(s.id) && testo(s.nome) &&
       Array.isArray(s.membri) && s.membri.every(testo) && Array.isArray(s.programmi) &&
       s.programmi.every(p => oggetto(p) && idOk(p.id) && testo(p.nome) && Array.isArray(p.cicli) &&
         (p.indicazioni === undefined || (Array.isArray(p.indicazioni) && p.indicazioni.every(testo))) && forse(p.inizio) &&
@@ -668,8 +754,9 @@
       if (tipo === 'ripristino') {
         const d = JSON.parse(await file.text());
         if (!copiaValida(d)) throw new Error('Questo file non è una copia di sicurezza valida.');
-        if (db.soggetti.length && !window.confirm('I dati attuali saranno sostituiti da quelli della copia. Continuare?')) return;
+        if ((db.soggetti.length || db.presenze.length) && !window.confirm('I dati attuali saranno sostituiti da quelli della copia. Continuare?')) return;
         d.soggetti.forEach(s => s.programmi.forEach(P.aggiorna));
+        if (!d.presenze) d.presenze = [];
         const prima = db;
         db = d;
         if (!salva()) db = prima;

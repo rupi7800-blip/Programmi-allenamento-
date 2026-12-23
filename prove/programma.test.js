@@ -157,3 +157,19 @@ prova('fasi divise in settimane con righe, giorni e serie×ripetizioni', () => {
   const agenda = P.pianifica(p, p.inizio, [1, 4]);
   assert.deepStrictEqual(Object.keys(agenda), ['2026-11-23', '2026-11-26', '2026-11-30', '2026-12-03', '2026-12-07']);
 });
+
+prova('la struttura data alle IA è leggibile dall\'app, anche incollata con testo attorno', () => {
+  const risposta = 'Ecco il programma:\n' + P.RICHIESTA.match(/```json[\s\S]*?```/)[0] + '\nBuon lavoro';
+  const { programma: p } = P.daIncolla(risposta);
+  const e = p.cicli[0].sedute[0].esercizi[0];
+  assert.deepStrictEqual([p.nome, p.inizio, e.serie, e.ripetizioni, e.peso, e.recupero, e.descrizione],
+    ['Nome del programma', '2027-01-11', '3', '10', 20, 90, 'Come si esegue']);
+  assert.strictEqual(P.daIncolla('Seduta A\nSquat 3x10').programma.cicli[0].sedute[0].esercizi.length, 1);
+  assert.throws(() => P.daIncolla('{"fasi": [ {"nome": '), /incompleto/);
+});
+
+prova('fasi miste: una a settimane e una a sedute', () => {
+  const p = P.daOggetto({ fasi: [{ nome: 'A', settimane: [{ righe: [{ giorno: 'A', esercizio: 'Squat' }] }] }, { nome: 'B', settimane: 4, sedute: [{ nome: 'S', esercizi: [{ nome: 'Panca' }] }] }] });
+  assert.deepStrictEqual(nomi(p), ['Squat', 'Panca']);
+  assert.notStrictEqual(p.cicli[0].colore, p.cicli[1].colore);
+});

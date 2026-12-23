@@ -444,7 +444,8 @@
       const n = (nome.match(/(?:week|settimana)\s*(\d+)/i) || [])[1];
       const etichetta = n ? 'W' + n : 'Sett. ' + (k + 1);
       const descrizione = [nome, testo(prendi(w, 'descrizione', 'description', 'note'))].filter(Boolean).join(' · ');
-      const righe = prendi(w, 'righe', 'rows', 'esercizi');
+      let righe = prendi(w, 'righe', 'rows', 'esercizi');
+      if (eOggetto(righe)) righe = Object.values(righe);
       if (Array.isArray(righe)) {
         const giorni = new Map();
         for (const r of righe) {
@@ -505,7 +506,12 @@
 
     const fasi = Array.isArray(o) ? o : elenco(valore(o, 'cicli'), 'sedute');
     if (fasi.some(aSettimane)) {
-      const cicliASettimane = fasi.filter(eOggetto).map(cicloASettimane);
+      const cicliASettimane = fasi.filter(eOggetto).map((c, i) => {
+        if (aSettimane(c)) return cicloASettimane(c, i);
+        const ciclo = daOggetto({ cicli: [c] }).cicli[0];
+        if (!coloreValido(prendi(c, 'colore', 'color'))) ciclo.colore = COLORI[i % COLORI.length];
+        return ciclo;
+      });
       return aggiungiSpiegazioni({ nome, cicli: cicliASettimane }, o);
     }
 
@@ -550,6 +556,65 @@
       p.cicli.push(ciclo);
     });
     return p;
+  }
+
+  /* ---------- Richiesta per le IA e lettura della risposta ---------- */
+
+  const RICHIESTA = `Ti chiedo di usare una struttura precisa per i programmi di allenamento, così la mia app li può leggere.
+Per ora NON scrivere nessun programma: conferma di aver capito la struttura e aspetta che ti descriva il programma che voglio.
+
+Quando lo scriverai, rispondi solo con un blocco JSON valido, in italiano, con questa struttura:
+
+\`\`\`json
+{
+  "titolo": "Nome del programma",
+  "data": "2027-01-11",
+  "indicazioni": ["Indicazione generale valida per tutto il programma"],
+  "fasi": [
+    {
+      "nome": "Fase 1 - nome della fase",
+      "descrizione": "Obiettivo della fase",
+      "settimane": [
+        {
+          "nome": "Week 1",
+          "descrizione": "",
+          "righe": [
+            { "giorno": "Day A", "esercizio": "Nome dell'esercizio", "serie": "3", "ripetizioni": "10", "peso": "20", "recupero": "90s", "note": "" }
+          ]
+        }
+      ]
+    }
+  ],
+  "esercizi_descrizione": [
+    { "esercizio": "Nome dell'esercizio", "descrizione": "Come si esegue" }
+  ]
+}
+\`\`\`
+
+Regole della struttura:
+- "data" è il lunedì di inizio, scritto AAAA-MM-GG.
+- Ogni fase ha le sue settimane; ogni settimana va scritta per intero, anche se uguale alla precedente.
+- Una riga per ogni esercizio; "giorno" indica la seduta (Day A, Day B...).
+- "ripetizioni" può contenere intervalli, tempi o lati: "8-10", "30s", "10 per lato", "10 min".
+- "peso" è solo il numero in kg; se non c'è lascia "". Carichi diversi (percentuali, elastici) vanno in "note".
+- "recupero" è in secondi, per esempio "90s"; se non c'è lascia "".
+- Non aggiungere testo fuori dal blocco JSON e non abbreviare con "..." o "come sopra".`;
+
+  /* Testo incollato: può essere JSON (anche dentro ``` ```) oppure testo normale. */
+  function daIncolla(contenuto, nomePredefinito) {
+    const t = String(contenuto).trim().replace(/^\uFEFF/, '');
+    const recinto = t.match(/```(?:json)?\s*([{\[][\s\S]*?)```/i);
+    const inizio = t.indexOf('{'), fine = t.lastIndexOf('}');
+    const candidato = recinto ? recinto[1].trim()
+      : /^[{\[]/.test(t) ? t
+      : inizio >= 0 && fine > inizio && /\{\s*"/.test(t) ? t.slice(inizio, fine + 1) : null;
+    if (candidato) {
+      let dati;
+      try { dati = JSON.parse(candidato); }
+      catch (e) { throw new Error('Il JSON è incompleto o ha un errore di scrittura. Controlla di averlo copiato tutto, dalla prima all\'ultima parentesi.'); }
+      return { programma: daOggetto(dati, nomePredefinito), ignorate: [] };
+    }
+    return daTesto(t, nomePredefinito);
   }
 
   const contaEsercizi = p => p.cicli.reduce((t, c) => t + c.sedute.reduce((n, s) => n + s.esercizi.length, 0), 0);
@@ -601,7 +666,7 @@
 
   const api = {
     COLORI, nuovoId, coloreValido, tempo, numero, varia, iso, daIso, pianifica, contaEsercizi,
-    nuovoEsercizio, nuovaSeduta, nuovoCiclo, rigaEsercizio, daTesto, daFogli, daOggetto, righeCsv
+    nuovoEsercizio, nuovaSeduta, nuovoCiclo, rigaEsercizio, daTesto, daFogli, daOggetto, righeCsv, daIncolla, RICHIESTA
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else radice.Programma = api;

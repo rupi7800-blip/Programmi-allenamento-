@@ -106,7 +106,7 @@
   function ultimoPeso(p, nome, data) {
     const n = nome.trim().toLowerCase();
     for (const d of Object.keys(p.registro).filter(x => x < data).sort().reverse()) {
-      const r = Object.values(p.registro[d]).find(e => e.nome.trim().toLowerCase() === n && e.peso !== '' && e.peso > 0);
+      const r = Object.values(p.registro[d]).find(e => (e.nome || '').trim().toLowerCase() === n && e.peso !== '' && e.peso > 0);
       if (r) return { peso: r.peso, data: d };
     }
     return null;
@@ -159,6 +159,15 @@
       ${riquadroAvviso()}
       <ul class="elenco">${programmi || '<li class="vuoto">Nessun programma.</li>'}</ul>
       <section class="scheda">
+        <h2>Prepara il programma con un'IA</h2>
+        <p class="tenue">1. Copia la richiesta. 2. Incollala nell'IA che preferisci. 3. Descrivi il programma che vuoi. 4. Incolla qui sotto la risposta.</p>
+        <button data-az="copia-richiesta">Copia la richiesta</button>
+        <div class="riga ia">${[['ChatGPT', 'https://chatgpt.com/'], ['Claude', 'https://claude.ai/new'], ['Gemini', 'https://gemini.google.com/'],
+          ['Copilot', 'https://copilot.microsoft.com/'], ['Perplexity', 'https://www.perplexity.ai/'], ['Mistral', 'https://chat.mistral.ai/']]
+          .map(([n, u]) => `<a class="bottone secondario" href="${u}" target="_blank" rel="noopener noreferrer">${n}</a>`).join('')}</div>
+        <details><summary>Leggi la richiesta</summary><textarea id="richiesta" rows="12" readonly aria-label="Richiesta per l'IA">${esc(P.RICHIESTA)}</textarea></details>
+      </section>
+      <section class="scheda">
         <h2>Inserisci un programma</h2>
         <div class="riga">
           <label class="bottone">Carica un file<input type="file" accept=".json,.txt,.md,.markdown,.csv,.pdf,.docx,.doc,.xlsx,.xls,.ods" data-file="programma" hidden></label>
@@ -166,7 +175,7 @@
         </div>
         <p class="tenue">JSON, testo, Markdown, PDF, Word (.docx), Excel.</p>
         <label>Aspetto${sceltaAspetto(s.tema, 'data-campo="tema"')}</label>
-        <details><summary>Oppure incolla il testo</summary>
+        <details><summary>Oppure incolla il testo o la risposta dell'IA</summary>
           <form data-modulo="incolla">
             <textarea name="testo" rows="10" required placeholder="# Forza base&#10;## Ciclo 1 - 4 settimane&#10;### Seduta A&#10;- Squat 4x8 40kg rec 90s&#10;- Plank 3x30&quot; rec 1'"></textarea>
             <button>Leggi il testo</button>
@@ -446,6 +455,18 @@
         if (registrato) registrato[chiave] = v;
         break;
       }
+      case 'copia-richiesta': {
+        // senza permesso di copia si mostra il testo già selezionato
+        const aMano = () => {
+          const area = document.getElementById('richiesta');
+          area.closest('details').open = true;
+          area.select();
+          alert('Copia il testo selezionato.');
+        };
+        if (!navigator.clipboard) return aMano();
+        navigator.clipboard.writeText(P.RICHIESTA).then(() => { b.textContent = 'Copiata ✓'; }, aMano);
+        return;
+      }
       case 'timer': return avviaTimer(Number(id));
       case 'schermo':
         if (document.fullscreenElement) document.exitFullscreen();
@@ -535,7 +556,9 @@
       db.soggetti.push(nuovo); salva(); return vai('#/s/' + nuovo.id);
     }
     if (modulo.dataset.modulo === 'incolla') {
-      const esito = P.daTesto(dati.get('testo'), 'Programma');
+      let esito;
+      try { esito = P.daIncolla(dati.get('testo'), 'Programma'); }
+      catch (e) { console.warn(e); return alert(e.message); }
       if (!P.contaEsercizi(esito.programma)) {
         // non si ridisegna, così il testo incollato non va perso
         return alert('Non ho trovato esercizi. Scrivi per esempio: Squat 4x8 40kg rec 90s');

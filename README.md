@@ -22,6 +22,9 @@ python3 -m http.server 8000
 ```
 poi apri `http://localhost:8000`. Per usarla sul telefono va pubblicata a un indirizzo `https`.
 
+## Con un'intelligenza artificiale
+Nella pagina dell'atleta premi «Copia la richiesta», incollala nell'IA che preferisci, descrivi il programma e incolla la risposta nell'app.
+
 ## Come scrivere un programma
 Vedi `esempi/`. In sintesi:
 

@@ -101,7 +101,7 @@
     } else if (est === 'csv') {
       esito = P.daFogli([{ nome, righe: P.righeCsv(await file.text()) }], nome);
     } else if (est === 'txt' || est === 'md' || est === 'markdown') {
-      esito = P.daTesto(await file.text(), nome);
+      esito = P.daIncolla(await file.text(), nome);
     } else if (est === 'pdf') {
       esito = P.daTesto(await testoPdf(await file.arrayBuffer()), nome);
     } else if (est === 'docx') {

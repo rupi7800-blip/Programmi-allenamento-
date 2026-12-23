@@ -541,7 +541,8 @@
       else delete p.agenda[giornoScelto];
       salva(); return disegna();
     } else if (campo === 'data-seduta') {
-      if (!el.value) return;
+      // scrivendo a mano l'anno arriva una cifra alla volta: si aspetta che sia completo
+      if (!el.value || el.value < '2000') return;
       if (quantiFatti(p, el.value)) { el.value = ''; return alert('In quel giorno ci sono già esercizi svolti: scegli un\'altra data.'); }
       // una seduta con una sola data viene spostata, altrimenti si aggiunge il giorno
       const prima = dateDi(p, id);

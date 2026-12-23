@@ -445,7 +445,8 @@
       const etichetta = n ? 'W' + n : 'Sett. ' + (k + 1);
       const descrizione = [nome, testo(prendi(w, 'descrizione', 'description', 'note'))].filter(Boolean).join(' · ');
       let righe = prendi(w, 'righe', 'rows', 'esercizi');
-      if (eOggetto(righe)) righe = Object.values(righe);
+      // { "Day A": [...], "Day B": [...] }
+      if (eOggetto(righe)) righe = Object.entries(righe).flatMap(([g, v]) => Array.isArray(v) ? v.map(r => eOggetto(r) ? { giorno: g, ...r } : r) : [v]);
       if (Array.isArray(righe)) {
         const giorni = new Map();
         for (const r of righe) {
@@ -611,7 +612,12 @@ Regole della struttura:
     if (candidato) {
       let dati;
       try { dati = JSON.parse(candidato); }
-      catch (e) { throw new Error('Il JSON è incompleto o ha un errore di scrittura. Controlla di averlo copiato tutto, dalla prima all\'ultima parentesi.'); }
+      catch (e) {
+        // un testo normale può cominciare con «[»: se contiene esercizi lo si legge come testo
+        const comeTesto = !recinto && daTesto(t, nomePredefinito);
+        if (comeTesto && contaEsercizi(comeTesto.programma) && !/"\s*:/.test(t)) return comeTesto;
+        throw new Error('Il JSON è incompleto o ha un errore di scrittura. Controlla di averlo copiato tutto, dalla prima all\'ultima parentesi.');
+      }
       return { programma: daOggetto(dati, nomePredefinito), ignorate: [] };
     }
     return daTesto(t, nomePredefinito);

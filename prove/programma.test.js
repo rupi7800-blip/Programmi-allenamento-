@@ -173,3 +173,9 @@ prova('fasi miste: una a settimane e una a sedute', () => {
   assert.deepStrictEqual(nomi(p), ['Squat', 'Panca']);
   assert.notStrictEqual(p.cicli[0].colore, p.cicli[1].colore);
 });
+
+prova('testo che comincia con «[» e righe raggruppate per giorno', () => {
+  assert.strictEqual(P.daIncolla('[Fase 1]\nSeduta A\nSquat 3x10').programma.cicli[0].sedute[0].esercizi.length, 1);
+  const p = P.daOggetto({ fasi: [{ settimane: [{ righe: { 'Day A': [{ esercizio: 'Squat' }], 'Day B': [{ esercizio: 'Panca' }] } }] }] });
+  assert.deepStrictEqual(p.cicli[0].sedute.map(s => s.nome), ['Sett. 1 · Day A', 'Sett. 1 · Day B']);
+});

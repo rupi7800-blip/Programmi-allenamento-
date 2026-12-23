@@ -467,6 +467,25 @@
     return ciclo;
   }
 
+  const eMobilita = nome => /mobilita|riscaldamento/.test(chiave(nome));
+
+  /* La routine va letta subito: sta nelle note, al posto di «Vedi note per l'esecuzione». */
+  function routineNelleNote(e, routine) {
+    if (!routine || e.note.includes(routine)) return;
+    const propria = /^vedi (le )?note\b[^·]*$/i.test(e.note) ? '' : e.note;
+    e.note = [propria, routine].filter(Boolean).join('\n');
+  }
+
+  /* Programmi già caricati, con la routine ancora nascosta nella spiegazione. */
+  function aggiorna(programma) {
+    for (const c of programma.cicli) for (const s of c.sedute) for (const e of s.esercizi) {
+      if (!e.descrizione || !eMobilita(e.nome) || !e.descrizione.includes(' – ')) continue;
+      routineNelleNote(e, elencoPuntato(e.descrizione));
+      e.descrizione = '';
+    }
+  }
+  const elencoPuntato = t => t.split('\n').map(r => '• ' + r.replace(/^•\s*/, '')).join('\n');
+
   /* Indicazioni generali, riscaldamento e spiegazioni scritte a parte vengono collegati al programma. */
   function aggiungiSpiegazioni(p, o) {
     if (!eOggetto(o)) return p;
@@ -493,7 +512,7 @@
       .filter(Boolean).join('\n');
     for (const c of p.cicli) for (const s of c.sedute) for (const e of s.esercizi) {
       const nome = semplifica(e.nome);
-      if (mobilita && /mobilita|riscaldamento/.test(nome)) e.descrizione = mobilita;
+      if (mobilita && eMobilita(e.nome)) routineNelleNote(e, elencoPuntato(mobilita));
       else if (!e.descrizione && spiegazioni.has(nome)) e.descrizione = spiegazioni.get(nome);
     }
     return p;
@@ -593,6 +612,7 @@ Quando lo scriverai, rispondi solo con un blocco JSON valido, in italiano, con q
 \`\`\`
 
 Regole della struttura:
+- Se c'è riscaldamento o mobilità, scrivi nelle "note" di quella riga tutti gli esercizi da fare, con la dose.
 - "data" è il lunedì di inizio, scritto AAAA-MM-GG.
 - Ogni fase ha le sue settimane; ogni settimana va scritta per intero, anche se uguale alla precedente.
 - Una riga per ogni esercizio; "giorno" indica la seduta (Day A, Day B...).
@@ -672,7 +692,7 @@ Regole della struttura:
 
   const api = {
     COLORI, nuovoId, coloreValido, tempo, numero, varia, iso, daIso, pianifica, contaEsercizi,
-    nuovoEsercizio, nuovaSeduta, nuovoCiclo, rigaEsercizio, daTesto, daFogli, daOggetto, righeCsv, daIncolla, RICHIESTA
+    nuovoEsercizio, nuovaSeduta, nuovoCiclo, rigaEsercizio, daTesto, daFogli, daOggetto, righeCsv, daIncolla, aggiorna, RICHIESTA
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else radice.Programma = api;

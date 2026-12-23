@@ -148,7 +148,7 @@ prova('fasi divise in settimane con righe, giorni e serie×ripetizioni', () => {
   assert.deepStrictEqual(p.cicli.map(c => [c.settimane, c.sedute.length]), [[2, 4], [1, 1]]);
   assert.deepStrictEqual(p.cicli[0].sedute.map(s => s.nome), ['W1 · Day A', 'W1 · Day B', 'W2 · Day A', 'W2 · Day B']);
   const [mob, squat] = p.cicli[0].sedute[0].esercizi;
-  assert.match(mob.descrizione, /Hip hinge – 10/);
+  assert.strictEqual(mob.note, '• Hip hinge – 10');
   assert.deepStrictEqual([mob.ripetizioni, mob.recupero, squat.serie, squat.ripetizioni, squat.recupero], ["10'", 0, '3', '5', 90]);
   const [sotto, plank] = p.cicli[0].sedute[1].esercizi;
   assert.deepStrictEqual([sotto.ripetizioni, sotto.descrizione, plank.ripetizioni], ['3–5', 'proni sulla panca', '30" per lato']);
@@ -178,4 +178,13 @@ prova('testo che comincia con «[» e righe raggruppate per giorno', () => {
   assert.strictEqual(P.daIncolla('[Fase 1]\nSeduta A\nSquat 3x10').programma.cicli[0].sedute[0].esercizi.length, 1);
   const p = P.daOggetto({ fasi: [{ settimane: [{ righe: { 'Day A': [{ esercizio: 'Squat' }], 'Day B': [{ esercizio: 'Panca' }] } }] }] });
   assert.deepStrictEqual(p.cicli[0].sedute.map(s => s.nome), ['Sett. 1 · Day A', 'Sett. 1 · Day B']);
+});
+
+prova('routine di mobilità già caricata: passa nelle note', () => {
+  const p = P.daOggetto({ esercizi: [{ nome: 'Routine di mobilità', note: "Vedi note per l'esecuzione" }] });
+  const e = p.cicli[0].sedute[0].esercizi[0];
+  e.descrizione = 'Open book – 8 per lato\nHip hinge – 10';
+  P.aggiorna(p);
+  P.aggiorna(p);
+  assert.deepStrictEqual([e.note, e.descrizione], ['• Open book – 8 per lato\n• Hip hinge – 10', '']);
 });

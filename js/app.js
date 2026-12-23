@@ -27,7 +27,10 @@
     if (grezzo === null) return { soggetti: [] };
     try {
       const d = JSON.parse(grezzo);
-      if (d && Array.isArray(d.soggetti)) return d;
+      if (d && Array.isArray(d.soggetti)) {
+        try { d.soggetti.forEach(s => s.programmi.forEach(P.aggiorna)); } catch (e) { console.error(e); }
+        return d;
+      }
     } catch (e) { console.error(e); }
     try { localStorage.setItem(CHIAVE + '.danneggiato', grezzo); } catch (e) { console.error(e); }
     avviso = { testo: 'I dati salvati risultano danneggiati. Ne ho conservato una copia nel dispositivo: ripristina l\'ultima copia di sicurezza.', errore: true };
@@ -260,7 +263,7 @@
                 ${campo(e, 'ripetizioni', 'Ripet.')}
                 ${campo(e, 'peso', 'Kg', 'inputmode="decimal"')}
                 ${campo(e, 'recupero', 'Rec. (s)')}
-                <input class="note" value="${esc(e.note)}" data-campo="es-note" data-id="${e.id}" placeholder="Note" aria-label="Note">
+                <textarea class="note" rows="${Math.min(8, e.note.split('\n').length)}" data-campo="es-note" data-id="${e.id}" placeholder="Note" aria-label="Note">${esc(e.note)}</textarea>
                 <span class="azioni">
                   <button class="icona" data-az="su" data-id="${e.id}" aria-label="Sposta su">↑</button>
                   <button class="icona" data-az="giu" data-id="${e.id}" aria-label="Sposta giù">↓</button>
@@ -358,7 +361,7 @@
         const prima = ultimoPeso(p, e.nome, data);
         return `<li class="scheda esercizio ${fatto ? 'fatto' : ''}" style="--colore:${colore}">
           <label class="titolo-es"><input type="checkbox" data-campo="fatto" data-id="${e.id}" ${fatto ? 'checked' : ''}><strong>${esc(e.nome || 'Esercizio')}</strong></label>
-          ${e.note ? `<p class="tenue">${esc(e.note)}</p>` : ''}
+          ${e.note ? `<p class="nota">${esc(e.note)}</p>` : ''}
           ${testoLungo('Come si esegue', e.descrizione ? [e.descrizione] : [])}
           ${prima ? `<p class="tenue">Ultima volta: <strong>${esc(prima.peso)} kg</strong> (${esc(P.daIso(prima.data).toLocaleDateString('it-IT', { day: 'numeric', month: 'short' }))})</p>` : ''}
           <div class="regole">
@@ -666,6 +669,7 @@
         const d = JSON.parse(await file.text());
         if (!copiaValida(d)) throw new Error('Questo file non è una copia di sicurezza valida.');
         if (db.soggetti.length && !window.confirm('I dati attuali saranno sostituiti da quelli della copia. Continuare?')) return;
+        d.soggetti.forEach(s => s.programmi.forEach(P.aggiorna));
         const prima = db;
         db = d;
         if (!salva()) db = prima;
